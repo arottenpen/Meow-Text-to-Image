@@ -31,7 +31,7 @@ test('settings home and dragging preserve drafts and leave the chat interactive 
    assert.equal(await page.locator('.miao-settings').getAttribute('data-section'),'generation');
    assert.equal(await page.evaluate(()=>window.preview.secretWrites||0),0,'moving the window must not submit an unsaved key');
    await key.fill('');
-   for(const section of ['配置','Vibe','资源','图库','收藏','生成']){
+   for(const section of ['配置','Vibe','正则清理','图库','收藏','生成']){
     await page.locator('.miao-tabs').getByRole('button',{name:section,exact:true}).click();
     const metrics=await page.locator('.miao-panel-body').evaluate(element=>({height:element.clientHeight,overflow:element.scrollWidth-element.clientWidth}));assert.ok(metrics.height>100);assert.ok(metrics.overflow<=1);
    }
