@@ -41,7 +41,7 @@ function addQuality(prompt,preset,modern){
     const tail=text?base.slice(split).trimStart().replace(/^,\s*/,''):'';
     return join(base.slice(0,split),preset.suffix)+tail+prompt.slice(end);
 }
-export function applyNovelAIPresets(profile,prompt,negative){
+export function applyNovelAIPresets(profile,prompt,negative,positiveContext=prompt){
     const modern=/^nai-diffusion-(?:4|5)/.test(profile.model);
     prompt=addQuality(prompt,selectedPreset(profile.model,'quality',profile.qualityPreset),modern);
     const uc=selectedPreset(profile.model,'uc',profile.ucPreset);
@@ -49,7 +49,7 @@ export function applyNovelAIPresets(profile,prompt,negative){
         negative=uc.prefix+negative;
         // Official solveUc also suppresses NSFW on non-curated models unless
         // the positive prompt explicitly contains it. There is no tag dedup.
-        if(!profile.model.includes('curated')&&!prompt.toLowerCase().includes('nsfw'))negative=`nsfw, ${negative}`;
+        if(!profile.model.includes('curated')&&!positiveContext.toLowerCase().includes('nsfw'))negative=`nsfw, ${negative}`;
     }
     return {prompt,negative};
 }

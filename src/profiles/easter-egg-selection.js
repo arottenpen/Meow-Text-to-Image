@@ -25,19 +25,3 @@ export function generationCandidates(parsed,{streaming=false,eggEnabled=false}={
         return [{block,egg:eggEnabled&&block===last&&(!streaming||block===parsed.marked)}];
     });
 }
-
-// Cache only resource metadata, never message content. Each auto session keeps
-// its own resolved value even when a later resource update invalidates the cache.
-export function createEggMarkerCache({read,key}){
-    let cached,revision=0;
-    return {
-        invalidate(){revision++;cached=undefined;},
-        read(){
-            const current=key();
-            if(!cached||cached.key!==current||cached.revision!==revision){
-                cached={key:current,revision,promise:Promise.resolve().then(read).then(snapshot=>snapshot.macros.findLast(m=>m.scope==='setvar'&&m.name==='彩蛋标签')?.value.trim()||'').catch(()=>'')};
-            }
-            return cached.promise;
-        },
-    };
-}

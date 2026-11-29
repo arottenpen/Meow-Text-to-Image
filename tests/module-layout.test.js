@@ -40,7 +40,6 @@ test('settings version and bundled resources resolve from their original extensi
     const manifest=JSON.parse(readFileSync(resolve(root,'manifest.json'),'utf8'));
     assert.equal(manifest.js,'index.js');assert.ok(existsSync(resolve(root,manifest.css.split('?')[0])));
     const entry=readFileSync(resolve(root,'index.js'),'utf8');assert.match(entry,/const base=new URL\('\.',import\.meta\.url\)/);
-    assert.ok(existsSync(resolve(root,'assets/resource-manifest.json')));
 });
 
 test('queue service and shared protocol stay independent of frontend modules',()=>{

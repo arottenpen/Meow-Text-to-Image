@@ -2,9 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {planHistoryCleanup,isProtectedHistoryImage} from '../src/images/image-cleanup.js';
-import {worldOptions,patchWorldOptions} from '../src/resources/world-options.js';
-import {mergeWorldEntries} from '../src/resources/resources.js';
-import {worldMacros} from '../src/resources/world-macros.js';
 import {summarizeError} from '../src/platform/error-summary.js';
 
 const now=Date.UTC(2026,10,7,12),base='https://fixture.test/chat';
@@ -20,17 +17,6 @@ test('retention protects profile examples, archived sample/favorite names and fa
  const plan=planHistoryCleanup([sample,orphan,favorite,folder,profile,saved,normal],context);assert.deepEqual(plan.images,[normal]);assert.equal(plan.protectedCount,6);
  assert.equal(isProtectedHistoryImage(profile,context),true);assert.equal(isProtectedHistoryImage(normal,context),false);
  assert.equal(isProtectedHistoryImage({...normal,url:'https://external.test/image.png'},context),true);
-});
-const book=()=>({entries:{0:{comment:'tag头',content:'{{setvar::人格::My Persona}}\n{{setvar::对象::{{user}}}}'},1:{comment:'彩蛋[选开]',disable:false,constant:true},2:{comment:'小标题[选开]',disable:true,constant:true},3:{comment:'bg[选一]',disable:true,constant:true},4:{comment:'bl[选一]',disable:false,constant:true},5:{comment:'自定义条目',content:'untouched'}}});
-test('world option toggles and exclusive choices preserve all text/macros and reject stale edits',()=>{
- const original=book(),snapshot=worldOptions(original),next=patchWorldOptions(original,snapshot,{'1':false,'3':true,'4':false});
- assert.equal(next.entries[1].disable,true);assert.equal(next.entries[3].disable,false);assert.equal(next.entries[4].disable,true);assert.deepEqual(next.entries[0],original.entries[0]);assert.deepEqual(next.entries[5],original.entries[5]);assert.equal(original.entries[1].disable,false);
- assert.throws(()=>patchWorldOptions(original,snapshot,{'3':true}),/只能选择/);
- const edited=structuredClone(original);edited.entries[1].disable=true;assert.throws(()=>patchWorldOptions(edited,snapshot,{'1':false}),/别处修改/);
-});
-test('official world upgrades preserve existing optional choices and user macro values while updating content',()=>{
- const original=book(),incoming=book();incoming.entries[0].content='{{setvar::人格::New Default}}\n{{setvar::对象::User}}';incoming.entries[1].disable=true;incoming.entries[1].content='new rules';incoming.entries[4].disable=true;
- const merged=mergeWorldEntries(original,incoming,{preserveMacros:true,preserveOptions:true});assert.equal(merged.entries[1].disable,false);assert.equal(merged.entries[4].disable,false);assert.equal(merged.entries[1].content,'new rules');assert.equal(worldMacros(merged)[0].value,'My Persona');assert.equal(worldMacros(merged)[1].value,'{{user}}');
 });
 test('short errors retain diagnostic codes, hide secrets and keep uncertain-result guidance',()=>{
  const error=Object.assign(Error('自定义接口请求失败（HTTP 503）。\n站点返回：'+ 'x'.repeat(150)+' https://secret.test/path Bearer SECRET_TOKEN'),{source:'nai-generation',status:503,diagnosticCode:'MEWO_CUSTOM_HTTP_503'});

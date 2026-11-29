@@ -1,4 +1,5 @@
 import {applyNovelAIPresets,resolvePresetId} from '../novelai/novelai-presets.js';
+import {parseCharacterPrompt,parseNegativeCharacterPrompt,splitPromptParts,supportsCharacterPrompts} from '../prompts/character-prompts.js';
 export const defaults = {name:'默认',positive:'best quality, masterpiece',positiveSuffix:'',negative:'lowres, bad anatomy, text, watermark',qualityPreset:'standard',ucPreset:'heavy',model:'nai-diffusion-4-5-full',sampler:'k_euler_ancestral',scheduler:'karras',width:512,height:512,steps:20,scale:5,seed:-1,varietyBoost:false,vibeMode:'multiple',vibeEnabled:true};
 export function supportsVarietyBoost(model){return ['nai-diffusion-3','nai-diffusion-furry-3','nai-diffusion-4-full','nai-diffusion-4-curated-preview','nai-diffusion-4-5-full','nai-diffusion-4-5-curated'].includes(model);}
 export function varietyBoostSigma(request){
@@ -136,7 +137,10 @@ export function buildRequest(profile, prompt) {
     if (!Number.isInteger(+p.steps) || +p.steps<1 || +p.steps>50) throw new Error('步数须为 1～50');
     if (!Number.isFinite(+p.scale) || +p.scale<0 || +p.scale>10) throw new Error('Guidance 须为 0～10');
     if (!Number.isInteger(+p.seed) || +p.seed < -1 || +p.seed > 4294967295) throw new Error('种子须为 -1 或 0～4294967295');
-    const positive=[p.positive,prompt,p.positiveSuffix].map(s=>s.trim()).filter(Boolean).map(s=>s.endsWith(',')?s:`${s},`).join('\n');
-    const prepared=applyNovelAIPresets(p,positive,p.negative);
-    return {prompt:prepared.prompt,negative_prompt:prepared.negative,model:p.model,sampler:p.sampler,scheduler:p.scheduler,width:+p.width,height:+p.height,steps:+p.steps,scale:+p.scale,seed:+p.seed<0?Math.floor(Math.random()*4294967296):+p.seed,sm:false,sm_dyn:false,upscale_ratio:1,decrisper:false,variety_boost:p.varietyBoost===true&&supportsVarietyBoost(p.model)};
+    if(supportsCharacterPrompts(p.model)){
+        for(const [label,text] of [['前置',p.positive],['后置',p.positiveSuffix]])if(splitPromptParts(text).length>1)throw Error(`${label}提示词只支持全局描述，请把角色分组写在场景中`);
+    }
+    const scene=parseCharacterPrompt(prompt,p.model),negativeScene=supportsCharacterPrompts(p.model)?parseNegativeCharacterPrompt(p.negative,scene.characters.length):{base:p.negative,characters:[]},positive=[p.positive,scene.base,p.positiveSuffix].map(s=>s.trim()).filter(Boolean).map(s=>s.endsWith(',')?s:`${s},`).join('\n');
+    const prepared=applyNovelAIPresets(p,positive,negativeScene.base,[positive,...scene.characters].join("\n"));
+    return {prompt:prepared.prompt,negative_prompt:prepared.negative,character_prompts:scene.characters,negative_character_prompts:negativeScene.characters,model:p.model,sampler:p.sampler,scheduler:p.scheduler,width:+p.width,height:+p.height,steps:+p.steps,scale:+p.scale,seed:+p.seed<0?Math.floor(Math.random()*4294967296):+p.seed,sm:false,sm_dyn:false,upscale_ratio:1,decrisper:false,variety_boost:p.varietyBoost===true&&supportsVarietyBoost(p.model)};
 }

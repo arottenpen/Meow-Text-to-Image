@@ -1,30 +1,4 @@
-import {preserveWorldMacros} from './world-macros.js';
 import {randomId} from '../platform/browser-crypto.js';
-export const BUNDLED_RESOURCES={"schema":1,"version":"2.2.3-1107c","revision":2026110703,"worldName":"[喵喵]文生图 2.2.3","worldSHA256":"f25b076115c56301f0bd7d5d2c3f57088de2651559d5cce81547b7d52abb271f","regexSHA256":"a0f551a33db9c3870ba93d8e9b308f8f4cce86e91aaf149711050333a6119179"};
-export const RESOURCE_VERSION=BUNDLED_RESOURCES.version;
-export const WORLD_NAME=BUNDLED_RESOURCES.worldName;
-const validEntries=book=>book&&book.entries&&typeof book.entries==='object'&&!Array.isArray(book.entries)&&Object.values(book.entries).every(entry=>entry&&typeof entry==='object'&&!Array.isArray(entry));
-export function mergeWorldEntries(existing,incoming,{preserveMacros=false,preserveOptions=false}={}){
-    if(!validEntries(incoming)||!validEntries(existing))throw Error('世界书需要有效的 entries 字段');
-    const entries=structuredClone(existing.entries);
-    for(const source of Object.values(incoming.entries)){
-        const title=String(source.comment||'').trim();
-        const matches=title?Object.entries(entries).filter(([,entry])=>String(entry.comment||'').trim()===title):[];
-        let key=matches[0]?.[0];
-        if(key===undefined){
-            key=String(source.uid??0);
-            if(!/^\d+$/.test(key)||Object.hasOwn(entries,key)){let uid=0;while(Object.hasOwn(entries,String(uid)))uid++;key=String(uid);}
-        }
-        for(const [duplicate] of matches.slice(1))delete entries[duplicate];
-        const previous=entries[key];
-        entries[key]={...structuredClone(source),uid:Number(key)};
-        if(preserveOptions&&previous&&(/\[选(?:开|一)\]/.test(title)||title==='NSFW提示词')){
-            for(const flag of ['disable','constant'])if(typeof previous[flag]==='boolean')entries[key][flag]=previous[flag];
-        }
-    }
-    const merged={...structuredClone(existing),...structuredClone(incoming),entries};
-    return preserveMacros?preserveWorldMacros(existing,merged):merged;
-}
 const regexFamily=name=>/^喵喵文生图[1-4]-/.test(name||'')?name.replace(/-\d{4}$/,''):null;
 export function mergeRegexRules(existing,incoming,makeId=randomId){
     const list=Array.isArray(incoming)?incoming:[incoming];
@@ -39,23 +13,4 @@ export function mergeRegexRules(existing,incoming,makeId=randomId){
         merged=merged.map((item,index)=>index===first?replacement:item).filter((_,index)=>!duplicates.has(index));
     }
     return merged;
-}
-export function bundledWorldTargets(names,preferred,newName=WORLD_NAME){
-    const version=name=>{const match=name.match(/^\[喵喵\]文生图\s*2\.(\d+)(?:\.(\d+))?$/);return match?[Number(match[1]),Number(match[2]||0)]:null;};
-    const latest=version(newName);
-    const existing=names.filter(name=>{const current=version(name);return current&&latest&&(current[0]<latest[0]||current[0]===latest[0]&&current[1]<=latest[1]);});
-    const primary=existing.includes(preferred)?preferred:existing.find(name=>/2\.0$/.test(name))||existing[0]||newName;
-    return [primary,...existing.filter(name=>name!==primary)];
-}
-export function migrateWorldBindings({selected=[],worldInfo={},powerUser={},chatMetadata={}},oldNames,newName=WORLD_NAME){
-    const old=new Set(oldNames),replace=name=>old.has(name)?newName:name;
-    const remap=list=>[...new Set(list.map(replace))];
-    selected.splice(0,selected.length,...remap(selected));
-    worldInfo.globalSelect=[...selected];
-    for(const lore of worldInfo.charLore||[])if(Array.isArray(lore.extraBooks))lore.extraBooks=remap(lore.extraBooks);
-    if(old.has(powerUser.persona_description_lorebook))powerUser.persona_description_lorebook=newName;
-    for(const persona of Object.values(powerUser.persona_descriptions||{}))if(old.has(persona.lorebook))persona.lorebook=newName;
-    const chatChanged=old.has(chatMetadata.world_info);
-    if(chatChanged)chatMetadata.world_info=newName;
-    return chatChanged;
 }

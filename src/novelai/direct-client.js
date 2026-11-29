@@ -8,10 +8,15 @@ import {checkedFetch,stageError,redactErrorText} from '../platform/request-error
 import {varietyBoostSigma} from '../core/core.js';
 import {connectionSnapshot,assertConnection} from './nai-connection.js';
 import {parseNAIImage,payloadSecrets,requestSummary} from './nai-response.js';
+import {roleCaption} from '../prompts/character-prompts.js';
 
 export function base64Bytes(bytes){let binary='';for(let i=0;i<bytes.length;i+=32768)binary+=String.fromCharCode(...bytes.subarray(i,i+32768));return btoa(binary);}
 export function naiPayload(request,references={}){
-    return {action:'generate',input:request.prompt,model:request.model,parameters:{params_version:3,width:request.width,height:request.height,steps:request.steps,scale:request.scale,seed:request.seed,sampler:request.sampler,noise_schedule:request.scheduler,n_samples:1,negative_prompt:request.negative_prompt,qualityToggle:false,ucPreset:0,sm:false,sm_dyn:false,dynamic_thresholding:false,legacy:false,legacy_v3_extend:false,add_original_image:false,controlnet_strength:1,deliberate_euler_ancestral_bug:false,prefer_brownian:true,cfg_rescale:0,uncond_scale:1,skip_cfg_above_sigma:varietyBoostSigma(request),use_coords:false,characterPrompts:[],...references,v4_prompt:{caption:{base_caption:request.prompt,char_captions:[]},use_coords:false,use_order:true},v4_negative_prompt:{caption:{base_caption:request.negative_prompt,char_captions:[]}}}};
+    const characterPrompts=Array.isArray(request.character_prompts)?request.character_prompts:[];
+    const negativeCharacterPrompts=Array.isArray(request.negative_character_prompts)?request.negative_character_prompts:[];
+    if(negativeCharacterPrompts.length&&negativeCharacterPrompts.length!==characterPrompts.length)throw Error('正负面角色提示槽数量不一致');
+    const centers=[{x:0.5,y:0.5}],positiveCaptions=characterPrompts.map(text=>roleCaption(text,centers)),negativeCaptions=characterPrompts.map((_,index)=>roleCaption(negativeCharacterPrompts[index]||'',centers));
+    return {action:'generate',input:request.prompt,model:request.model,parameters:{params_version:3,width:request.width,height:request.height,steps:request.steps,scale:request.scale,seed:request.seed,sampler:request.sampler,noise_schedule:request.scheduler,n_samples:1,negative_prompt:request.negative_prompt,qualityToggle:false,ucPreset:0,sm:false,sm_dyn:false,dynamic_thresholding:false,legacy:false,legacy_v3_extend:false,add_original_image:false,controlnet_strength:1,deliberate_euler_ancestral_bug:false,prefer_brownian:true,cfg_rescale:0,uncond_scale:1,skip_cfg_above_sigma:varietyBoostSigma(request),use_coords:false,characterPrompts:characterPrompts.map((prompt,index)=>({prompt,uc:negativeCharacterPrompts[index]||'',center:centers[0],enabled:true})),...references,v4_prompt:{caption:{base_caption:request.prompt,char_captions:positiveCaptions},use_coords:false,use_order:true},v4_negative_prompt:{caption:{base_caption:request.negative_prompt,char_captions:negativeCaptions}}}};
 }
 export function createDirectClient({settings,save,getHeaders,getKey,unzipPNG,fetchImpl=fetch,onDiagnostic=()=>{},runtime}){
     settings.vibeLibrary??=[];
@@ -40,7 +45,7 @@ export function createDirectClient({settings,save,getHeaders,getKey,unzipPNG,fet
         if(custom&&endpoint==='encode-vibe'&&!connection.encodeEnabled)throw Error(connection.encodeError||'自定义接口已禁用在线 Vibe 编码；仍可导入和使用已有编码的 Vibe 文件');
         const url=custom?(endpoint==='encode-vibe'?connection.resolvedEncodeURL:connection.resolvedGenerationURL):'https://image.novelai.net/ai/'+endpoint;
         if(custom&&!url)throw Error(endpoint==='encode-vibe'?'自定义接口未配置有效的 Vibe 编码地址':'请先设置有效的自定义生图 URL');
-        const key=await getKey(expectedKeyHash,connection);if(!key)throw Error('请先在「生成」页重新填写并保存当前连接的 API Key，用于当前浏览器直连');
+        const key=await getKey(expectedKeyHash,connection);if(!key){const roleCount=body.parameters?.v4_prompt?.caption?.char_captions?.length||0;throw Error(roleCount?(custom?'角色提示词需要直连。请在「生成 → 连接 NovelAI」中保存当前自定义连接的 API Key 后重试':'角色提示词需要喵喵插件直连 NovelAI。请在「生成 → 连接 NovelAI」中保存官方 Key 后重试'):'请先在「生成」页重新填写并保存当前连接的 API Key，用于当前浏览器直连');}
         const source=endpoint==='encode-vibe'?'nai-encode':'nai-generation',serialized=JSON.stringify(body);
         const secrets=[key,...payloadSecrets(body)];
         const options={method:'POST',credentials:'omit',referrerPolicy:'no-referrer',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:serialized};

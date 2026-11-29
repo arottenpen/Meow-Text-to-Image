@@ -88,7 +88,7 @@ test('generation start skips history and macros in manual/disabled modes while p
         vm.createContext(context);vm.runInContext(source.slice(start,end),context);
         callback('normal',{},false);
         const automatic=enabled&&mode!=='manual';
-        assert.equal(parsed,automatic?1:0);assert.equal(macros,automatic?1:0);assert.equal(cancels,1);
+        assert.equal(parsed,automatic?1:0);assert.equal(macros,0);assert.equal(cancels,1);
         assert.equal(context.streamActive,true);assert.equal(context.generationChat,'chat');assert.equal(synced,1);assert.equal(observed,1);
         assert.equal(context.autoSession===null,!automatic);
     }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {delimiterPattern} from '../src/core/core.js';
-import {parseGenerationBody,generationCandidates,createEggMarkerCache} from '../src/profiles/easter-egg-selection.js';
+import {parseGenerationBody,generationCandidates} from '../src/profiles/easter-egg-selection.js';
 const pattern=delimiterPattern('image###','###');
 const parse=(text,marker='/content',format={})=>parseGenerationBody(text,pattern,format,marker);
 test('literal standalone dynamic markers associate only with a complete final body tag',()=>{
@@ -39,12 +39,4 @@ test('incomplete, changed and custom-delimited tags are re-evaluated from curren
     const parsed=parseGenerationBody('<think><pic>fake</pic></think><pic>one</pic>\n/content\n<pic>tail</pic>',delimiterPattern('<pic>','</pic>'),{},'/content');
     assert.deepEqual(parsed.blocks.map(b=>b.prompt),['one','tail']);assert.equal(parsed.marked.prompt,'tail');
     assert.equal(parse('image###first### image###modified').blocks.at(-1).prompt,'first');
-});
-test('macro cache refreshes on world changes and invalidation while session promises remain stable; failures have no default marker',async()=>{
-    let world='a',value='/content',calls=0;
-    const cache=createEggMarkerCache({key:()=>world,read:async()=>{calls++;return {macros:[{scope:'setvar',name:'彩蛋标签',value}]};}});
-    const session=cache.read();assert.equal(await session,'/content');assert.equal(await cache.read(),'/content');assert.equal(calls,1);
-    value='/new';cache.invalidate();assert.equal(await cache.read(),'/new');assert.equal(await session,'/content');world='b';await cache.read();assert.equal(calls,3);
-    for(const read of [async()=>({macros:[]}),async()=>{throw Error('unavailable');},async()=>({macros:[{scope:'setvar',name:'彩蛋标签',value:'  '}]})])assert.equal(await createEggMarkerCache({key:()=>'',read}).read(),'');
-    const repeated=createEggMarkerCache({key:()=>'',read:async()=>({macros:[{scope:'setvar',name:'彩蛋标签',value:'/old'},{scope:'setvar',name:'彩蛋标签',value:'/current'}]})});assert.equal(await repeated.read(),'/current');
 });
