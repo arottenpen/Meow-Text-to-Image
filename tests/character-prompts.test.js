@@ -22,6 +22,13 @@ test('V4, V4.5 and V5 use isolated role captions with ordered empty UC slots',()
   assert.equal(payload.v4_prompt.caption.base_caption,request.prompt);
   assert.deepEqual(payload.v4_prompt.caption.char_captions.map(c=>c.char_caption),request.character_prompts);
   assert.deepEqual(payload.v4_negative_prompt.caption.char_captions.map(c=>c.char_caption),['','']);
+  assert.deepEqual(payload.v4_prompt.caption.char_captions.map(Object.keys),[['char_caption'],['char_caption']]);
+  assert.deepEqual(payload.v4_negative_prompt.caption.char_captions.map(Object.keys),[['char_caption'],['char_caption']]);
+  assert.deepEqual(Object.keys(payload.characterPrompts[0]),['prompt','uc','enabled']);
+  assert.equal(JSON.stringify(payload).includes('"x"'),false);
+  assert.equal(JSON.stringify(payload).includes('"y"'),false);
+  assert.equal(payload.v4_prompt.use_coords,false);
+  assert.equal(payload.v4_prompt.use_order,true);
   assert.equal(payload.characterPrompts[0].uc,'');
  }
 });
