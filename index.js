@@ -434,7 +434,6 @@ function makeCard(message,block,parsedBlocks=blocks(message),view=cardView(messa
         image.addEventListener('click',()=>{image.dataset.toolsEpoch??=String(imageToolsEpoch);});
         card._cancelGesture=cancelGesture;
         image.addEventListener('keydown',event=>{if((event.key==='Enter'||event.key===' ')&&card.dataset.miaoSpoilerLocked!=='true'){event.preventDefault();if(!event.repeat){cancelGesture();activateImage();}}});
-        card.append(frame,loading);
         const available=versions.map((version,index)=>({version,index})).filter(({version})=>version.url&&!version.deleted);
         if(available.length>1){
             const navigation=el('nav',undefined,'miao-version-nav');navigation.setAttribute('aria-label','图片版本');actions.append(navigation);

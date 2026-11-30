@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 const source=readFileSync(new URL('../index.js',import.meta.url),'utf8');
 function fixture(){
     const context={identity:(m,b)=>`${m.swipe_id||0}:${b.bodyIndex}:${b.prompt}`,promptIdentity:s=>s.trim(),state:()=>context.record,taskFor:()=>context.task,imageVersions:r=>r?.versions||[],settings:{rerollClicks:2,exportFormat:'png'},favoritesEnabled:()=>false,record:{selected:0,versions:[{url:'/image.png',tagPrompt:'old',profileName:'profile',request:{width:832,height:1216,vibes:[]}}]},task:null};
-    vm.createContext(context);vm.runInContext(source.slice(source.indexOf('function cardView('),source.indexOf('function makeCard(')),context);
+    vm.createContext(context);const helper=source.slice(source.indexOf('function selectedImageVersion('),source.indexOf('function cardView('));vm.runInContext(helper+source.slice(source.indexOf('function cardView('),source.indexOf('function makeCard(')),context);
     const block={start:0,bodyIndex:0,raw:'image###same###',prompt:'same'},message={swipe_id:0};
     return {context,block,message,view:()=>context.cardView(message,block,[block])};
 }
