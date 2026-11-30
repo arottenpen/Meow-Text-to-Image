@@ -61,6 +61,8 @@ import { defaults, parseBodyBlocks, maskReasoning, renderedBlockRange, buildRequ
 await (window.__TAURITAVERN__?.ready??window.__TAURITAVERN_MAIN_READY__);
 const isTT=()=>Boolean(window.__TAURITAVERN__);
 const ID='miao_nai_image';
+const CAT_ICON='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11 3 3l6 4a13 13 0 0 1 6 0l6-4-1 8c3 9-19 14-16 0Z"/><path d="M8 12h.01M16 12h.01M11 15h2l-1 1-1-1ZM3 14l-2-1m2 4-2 1m20-4 2-1m-2 4 2 1"/></svg>';
+const lockIcon=locked=>locked?'<svg class="miao-image-lock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>':'<svg class="miao-image-lock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 7-2.65M12 15v2"/></svg>';
 const base=new URL('.',import.meta.url);
 const ctx=()=>getContext();
 const requestQueue=createQueueTransport({getHeaders:()=>ctx().getRequestHeaders(),allowRelay:()=>!isTT()});
@@ -351,18 +353,43 @@ async function openChatImage(message,block,url){
         try{const latest=resolve(item),image=selectedChatImage(latest.message,latest.block);if(image?.url&&!image.deleted)item.url=image.url;}catch{}
     }});
 }
+function selectedImageVersion(record,versions=imageVersions(record)){
+    const wanted=Math.min(record?.selected??versions.length-1,versions.length-1);
+    return versions[wanted]?.deleted?versions.findLastIndex(version=>!version.deleted):wanted;
+}
+async function setChatImageSpoiler(message,block,occurrence,locked,card,paint){
+    const chat=currentChat(),swipe=message.swipe_id??0,live=liveMessage(message);
+    if(chat!==currentChat()||!live||(live.swipe_id??0)!==swipe)return;
+    const target=blocks(live).filter(item=>promptIdentity(item.prompt)===promptIdentity(block.prompt))[occurrence];
+    if(!target||target.start!==block.start||target.raw!==block.raw)return;
+    const key=identity(live,target),record=state(live,key),versions=imageVersions(record),selected=selectedImageVersion(record,versions);
+    if(!record||selected<0)return;
+    // Older image records store a single image at the record root. Promote it to
+    // a version list only when the user actually locks that image.
+    if(!record.versions?.length){record.versions=versions;record.selected=selected;}
+    const version=record.versions[selected];if(!version?.url||version.deleted)return;
+    const wasLocked=version.spoilerLocked===true;if(wasLocked===locked)return;
+    if(locked)version.spoilerLocked=true;else delete version.spoilerLocked;
+    writeSwipeImage(live,swipe,blockSlot(target),record);paint(locked,true);
+    let finalLocked=locked;
+    try{await inStage('chat-save',()=>ctx().saveChat());}
+    catch(error){
+        if(state(live,key)===record){if(wasLocked)version.spoilerLocked=true;else delete version.spoilerLocked;writeSwipeImage(live,swipe,blockSlot(target),record);finalLocked=wasLocked;}
+        throw error;
+    }finally{if(card.isConnected)paint(finalLocked,false);}
+}
 function cardView(message,block,parsedBlocks,occurrence){
     const key=identity(message,block),prompt=promptIdentity(block.prompt);
     occurrence??=parsedBlocks.filter(b=>promptIdentity(b.prompt)===prompt).findIndex(b=>b.start===block.start);
     const record=state(message,key,parsedBlocks),task=taskFor(message,block);
-    const versions=imageVersions(record),wanted=Math.min(record?.selected??versions.length-1,versions.length-1),selected=versions[wanted]?.deleted?versions.findLastIndex(v=>!v.deleted):wanted,current=versions[selected];
+    const versions=imageVersions(record),selected=selectedImageVersion(record,versions),current=versions[selected],locked=current?.spoilerLocked===true;
     // Include data captured by button handlers, not only what is visibly painted.
-    const signature=JSON.stringify([key,block.start,block.raw,occurrence,selected,versions.map(v=>[v.url,!!v.deleted]),current?.request,current?.tagPrompt,current?.profileName,settings.rerollClicks===3?3:2,favoritesEnabled(settings),settings.exportFormat]);
-    const status=String(selected)+':'+versions.map(v=>v.url+':'+!!v.deleted).join('|')+':'+(task?.status||'')+':'+(settings.rerollClicks===3?3:2)+':favorites='+favoritesEnabled(settings);
-    return {key,prompt,occurrence,record,task,versions,selected,current,signature,status};
+    const signature=JSON.stringify([key,block.start,block.raw,occurrence,selected,locked,versions.map(v=>[v.url,!!v.deleted]),current?.request,current?.tagPrompt,current?.profileName,settings.rerollClicks===3?3:2,favoritesEnabled(settings),settings.exportFormat]);
+    const status=String(selected)+':'+versions.map(v=>v.url+':'+!!v.deleted).join('|')+':'+(task?.status||'')+':'+(settings.rerollClicks===3?3:2)+':favorites='+favoritesEnabled(settings)+':spoiler='+locked;
+    return {key,prompt,occurrence,record,task,versions,selected,current,locked,signature,status};
 }
 function makeCard(message,block,parsedBlocks=blocks(message),view=cardView(message,block,parsedBlocks)) {
-    const {key,occurrence,record,task,versions,selected,current}=view,card=el('div',undefined,'miao-image-card');
+    const {key,occurrence,task,versions,selected,current,locked}=view,card=el('div',undefined,'miao-image-card');
     card.dataset.theme=resolvedTheme();
     card.dataset.miaoKey=key;
     card.dataset.miaoPrompt=view.prompt;
@@ -381,15 +408,33 @@ function makeCard(message,block,parsedBlocks=blocks(message),view=cardView(messa
         image.addEventListener('load',()=>setRatio(image.naturalWidth,image.naturalHeight));
         if(image.complete)setRatio(image.naturalWidth,image.naturalHeight);
         image.setAttribute('aria-label',`单击图片显示选项，再单击放大，${settings.rerollClicks===3?'三':'双'}击重新生成`);
-        const activateImage=()=>{if(actions.hidden)actions.hidden=false;else guard(()=>openChatImage(message,block,current.url))();};
+        const overlay=el('button',undefined,'miao-image-spoiler');overlay.type='button';overlay.innerHTML=CAT_ICON;overlay.setAttribute('aria-label','图片已遮挡，点击中央图案解锁');
+        const lock=el('button',undefined,'miao-image-lock');lock.type='button';
+        const paintSpoiler=(isLocked,busy=false)=>{
+            card.dataset.miaoSpoilerLocked=String(isLocked);if(isLocked)actions.hidden=true;image.tabIndex=isLocked?-1:0;image.setAttribute('aria-hidden',String(isLocked));
+            image.setAttribute('aria-label',isLocked?'图片已遮挡':'单击图片显示选项，再单击放大，'+(settings.rerollClicks===3?'三':'双')+'击重新生成');
+            overlay.hidden=!isLocked;overlay.disabled=busy;lock.disabled=busy;lock.innerHTML=lockIcon(isLocked);
+            lock.setAttribute('aria-label',isLocked?'解锁图片':'锁定图片，避免剧透');lock.title=isLocked?'解锁图片':'锁定图片，避免剧透';
+        };
+        const requestSpoiler=isLocked=>{
+            if(lock.disabled||overlay.disabled)return;
+            paintSpoiler(isLocked,true);
+            guard(()=>setChatImageSpoiler(message,block,occurrence,isLocked,card,paintSpoiler))().finally(()=>{
+                if(card.isConnected)paintSpoiler(card.dataset.miaoSpoilerLocked==='true',false);
+            });
+        };
+        lock.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();requestSpoiler(card.dataset.miaoSpoilerLocked!=='true');});
+        overlay.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();requestSpoiler(false);});
+        paintSpoiler(locked);
+        card.append(image,overlay,lock,loading);
         const cancelGesture=bindImageGesture(image,{getClicks:()=>settings.rerollClicks===3?3:2,
-            onSingle:()=>{if(image.isConnected&&image.dataset.toolsEpoch===String(imageToolsEpoch))activateImage();},
-            onReroll:()=>{const now=Date.now();if(task||now-lastGestureReroll<900)return;lastGestureReroll=now;actions.hidden=true;guard(()=>generate(message,block))();}});
+            onSingle:()=>{if(card.dataset.miaoSpoilerLocked!=='true'&&image.isConnected&&image.dataset.toolsEpoch===String(imageToolsEpoch))activateImage();},
+            onReroll:()=>{const now=Date.now();if(card.dataset.miaoSpoilerLocked==='true'||task||now-lastGestureReroll<900)return;lastGestureReroll=now;actions.hidden=true;guard(()=>generate(message,block))();}});
         image.addEventListener('pointerdown',()=>{image.dataset.toolsEpoch=String(imageToolsEpoch);});
         image.addEventListener('click',()=>{image.dataset.toolsEpoch??=String(imageToolsEpoch);});
         card._cancelGesture=cancelGesture;
-        image.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();if(!event.repeat){cancelGesture();activateImage();}}});
-        card.append(image,loading);
+        image.addEventListener('keydown',event=>{if((event.key==='Enter'||event.key===' ')&&card.dataset.miaoSpoilerLocked!=='true'){event.preventDefault();if(!event.repeat){cancelGesture();activateImage();}}});
+        card.append(frame,loading);
         const available=versions.map((version,index)=>({version,index})).filter(({version})=>version.url&&!version.deleted);
         if(available.length>1){
             const navigation=el('nav',undefined,'miao-version-nav');navigation.setAttribute('aria-label','图片版本');actions.append(navigation);
@@ -545,7 +590,7 @@ function renderMessageElement(mes){
                 continue;
             }
             const card=makeCard(message,block,found,view);
-            if(image&&!old.querySelector('.miao-image-tools')?.hidden&&card.querySelector('img'))card.querySelector('.miao-image-tools').hidden=false;
+            if(image&&!old.querySelector('.miao-image-tools')?.hidden&&card.dataset.miaoSpoilerLocked!=='true'&&card.querySelector('img'))card.querySelector('.miao-image-tools').hidden=false;
             old._cancelGesture?.();old.replaceWith(card);
         }else replaceLiteral(root,block.raw,makeCard(message,block,found,view),message,block);
     }
@@ -1003,7 +1048,7 @@ function mountMenu() {
     if(document.getElementById('miao-nai-menu'))return;
     const item=el('div',undefined,'list-group-item flex-container flexGap5');item.id='miao-nai-menu';item.setAttribute('role','button');item.tabIndex=0;
     const icon=el('span',undefined,'extensionsMenuExtensionButton');icon.setAttribute('aria-hidden','true');
-    icon.innerHTML='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11 3 3l6 4a13 13 0 0 1 6 0l6-4-1 8c3 9-19 14-16 0Z"/><path d="M8 12h.01M16 12h.01M11 15h2l-1 1-1-1ZM3 14l-2-1m2 4-2 1m20-4 2-1m-2 4 2 1"/></svg>';
+    icon.innerHTML=CAT_ICON;
     item.append(icon,el('span','喵喵文生图'));item.addEventListener('click',guard(openSettings));
     item.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();guard(openSettings)();}});
     const menu=document.getElementById('extensionsMenu');if(menu)menu.append(item);
