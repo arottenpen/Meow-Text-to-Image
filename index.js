@@ -408,6 +408,7 @@ function makeCard(message,block,parsedBlocks=blocks(message),view=cardView(messa
         image.addEventListener('load',()=>setRatio(image.naturalWidth,image.naturalHeight));
         if(image.complete)setRatio(image.naturalWidth,image.naturalHeight);
         image.setAttribute('aria-label',`单击图片显示选项，再单击放大，${settings.rerollClicks===3?'三':'双'}击重新生成`);
+        const activateImage=()=>{if(actions.hidden)actions.hidden=false;else guard(()=>openChatImage(message,block,current.url))();};
         const overlay=el('button',undefined,'miao-image-spoiler');overlay.type='button';overlay.innerHTML=CAT_ICON;overlay.setAttribute('aria-label','图片已遮挡，点击中央图案解锁');
         const lock=el('button',undefined,'miao-image-lock');lock.type='button';
         const paintSpoiler=(isLocked,busy=false)=>{
