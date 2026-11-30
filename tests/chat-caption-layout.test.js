@@ -1,13 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
-import {createRequire} from 'node:module';
-import {homedir} from 'node:os';
+import {loadPlaywright} from './support/playwright.mjs';
 import {readFile,mkdir} from 'node:fs/promises';
-const require=createRequire(import.meta.url);
 
 test('plain chat captions keep images close, render decorated titles and wrap without exposing markup',{timeout:60000},async()=>{
- const {chromium}=require(process.env.MIAO_PLAYWRIGHT_MODULE||`${homedir()}/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright`);
+  const {chromium}=loadPlaywright();
  const rules=JSON.parse(await readFile(new URL('../assets/regex.json',import.meta.url),'utf8')),rule=rules[2];
  assert.equal(rule.replaceString.includes('\n'),false,'HTML formatting must not add message line breaks');
  const server=spawn(process.execPath,['tests/preview-server.mjs'],{env:{...process.env,MIAO_PREVIEW_PORT:'0'},stdio:['ignore','pipe','pipe']});let browser;

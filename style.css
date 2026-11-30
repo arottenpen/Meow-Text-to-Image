@@ -2375,7 +2375,7 @@ dialog.miao-settings-window[open]:has(.miao-settings[data-section=overview]) {he
 .miao-image-spoiler[hidden] {display:none!important;}
 .miao-image-spoiler {
     z-index:2;display:flex;align-items:center;justify-content:center;width:100%;height:100%;min-height:0;
-    padding:0;border:0;border-radius:4px;background:rgba(30,30,30,.72);color:#fff;cursor:pointer;touch-action:manipulation;
+    padding:0;border:0;border-radius:4px;background:#1e1e1e;color:#fff;cursor:pointer;touch-action:manipulation;
 }
 .miao-image-spoiler>svg {width:clamp(40px,12%,72px);height:auto;opacity:.88;}
 .miao-image-spoiler:focus-visible,.miao-image-lock:focus-visible {outline:2px solid var(--SmartThemeQuoteColor,Highlight);outline-offset:2px;}

@@ -1,12 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
-import {createRequire} from 'node:module';
-import {homedir} from 'node:os';
-const require=createRequire(import.meta.url);
+import {loadPlaywright} from './support/playwright.mjs';
 
 test('chat images show tools first, enlarge on a later single click, and preserve reroll gestures on ST and TT',{timeout:60000},async()=>{
- const {chromium}=require(process.env.MIAO_PLAYWRIGHT_MODULE||`${homedir()}/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright`);
+ const {chromium}=loadPlaywright();
  const server=spawn(process.execPath,['tests/preview-server.mjs'],{env:{...process.env,MIAO_PREVIEW_PORT:'0'},stdio:['ignore','pipe','pipe']});let browser;
  try{
   const url=await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('预览启动超时')),10000);server.stdout.on('data',data=>{const match=String(data).match(/http:\/\/[^\s]+/);if(match){clearTimeout(timer);resolve(match[0]);}});server.on('exit',()=>{clearTimeout(timer);reject(Error('预览启动失败'));});});
@@ -19,7 +17,12 @@ test('chat images show tools first, enlarge on a later single click, and preserv
     await page.locator('.miao-settings input[type=password]').fill('fixture-image-gesture-key-not-real');await page.getByRole('button',{name:'保存密钥',exact:true}).tap();
     await page.waitForFunction(()=>!!window.preview.settings.keyHash);await page.getByRole('button',{name:'关闭设置',exact:true}).tap();
    }
-   const image=page.locator('.miao-image-card>img'),tools=page.locator('.miao-image-tools'),viewer=page.locator('.miao-image-viewer');
+   const image=page.locator('.miao-image-card>img'),tools=page.locator('.miao-image-tools'),viewer=page.locator('.miao-image-viewer'),lock=page.locator('.miao-image-lock'),spoiler=page.locator('.miao-image-spoiler');
+   await lock.tap();await spoiler.waitFor({state:'visible'});
+   assert.equal(await spoiler.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(30, 30, 30)','spoiler overlay must be fully opaque');
+   assert.equal(await image.getAttribute('aria-hidden'),'true','locked image must be hidden from view');
+   await spoiler.tap();await spoiler.waitFor({state:'hidden'});await page.waitForFunction(()=>!document.querySelector('.miao-image-lock')?.disabled);
+   assert.equal(await image.getAttribute('aria-hidden'),'false','unlocked image must be visible again');
    await image.tap();await tools.waitFor({state:'visible'});assert.equal(await viewer.count(),0,'first tap must only reveal tools');
    await image.tap();await viewer.waitFor();assert.equal(await page.evaluate(()=>window.preview.calls.length),0,'enlarging must not generate');
    await viewer.locator(':scope>img').tap();await page.getByRole('button',{name:'关闭预览',exact:true}).tap();await viewer.waitFor({state:'detached'});

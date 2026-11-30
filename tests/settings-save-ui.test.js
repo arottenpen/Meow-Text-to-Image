@@ -1,13 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
-import {createRequire} from 'node:module';
-import {homedir} from 'node:os';
+import {loadPlaywright} from './support/playwright.mjs';
 import {mkdir} from 'node:fs/promises';
-const require=createRequire(import.meta.url);
 
 test('settings acknowledgement, concurrent editing and preview progress stay accurate on ST and TT',{timeout:90000},async()=>{
-    const {chromium}=require(process.env.MIAO_PLAYWRIGHT_MODULE||`${homedir()}/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright`);
+    const {chromium}=loadPlaywright();
     const server=spawn(process.execPath,['tests/preview-server.mjs'],{env:{...process.env,MIAO_PREVIEW_PORT:'0'},stdio:['ignore','pipe','pipe']});let browser;
     try{
         const url=await new Promise((resolve,reject)=>{
