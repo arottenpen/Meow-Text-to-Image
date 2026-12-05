@@ -1,6 +1,47 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {defaults} from '../src/core/core.js';
 import {ensureProfileIds,moveProfile,planProfileRemoval,sampleRequest,sampleSignature,createProfilePreviews} from '../src/profiles/profile-previews.js';
+import {createSettingsPersistence} from '../src/platform/settings-save.js';
+const turn=()=>new Promise(resolve=>setImmediate(resolve));
+
+test('a stored image with a stalled save response cannot block the next generation forever',async t=>{
+    t.mock.timers.enable({apis:['setTimeout']});
+    const p={...defaults,id:'a'},next={...defaults,id:'b'},errors=[];let queue=Promise.resolve(),releaseImage,generated=0,writes=0,stored=false;
+    const enqueue=run=>{const job=queue.then(run);queue=job.catch(()=>{});return job;};
+    const previews=createProfilePreviews({profiles:()=>[p,next],library:()=>[],enqueue,
+        generate:async()=>{generated++;return 'png';},
+        saveImage:()=>{writes++;if(writes===1){stored=true;return new Promise(resolve=>{releaseImage=resolve;});}return '/next.png';},
+        persist:async()=>{},onError:error=>errors.push(error)});
+    const first=previews.refresh(p),second=previews.refresh(next);await turn();
+    assert.equal(stored,true);assert.equal(previews.state(p).status,'保存图片…');assert.equal(generated,1);
+    assert.equal(previews.refresh(p),first);
+    t.mock.timers.tick(30000);await turn();
+    assert.equal(previews.state(p).busy,false);assert.equal(previews.state(p).status,'保存待确认');
+    assert.equal(errors.length,1);assert.match(errors[0].message,/图库/);
+    await Promise.all([first,second]);assert.equal(next.preview.url,'/next.png');assert.equal(generated,2);assert.equal(writes,2);
+    releaseImage('/late.png');await turn();
+    assert.equal(p.preview,undefined,'a late response cannot overwrite the finished job');
+    await previews.refresh(p,{ifChanged:true});
+    assert.equal(previews.state(p).status,'保存待确认');assert.equal(generated,2);assert.equal(writes,2);
+    await previews.refresh(p);assert.equal(generated,3);assert.equal(writes,3);assert.equal(previews.state(p).status,'');
+});
+test('stalled settings persistence releases preview busy state and keeps the image available without regenerating',async t=>{
+    t.mock.timers.enable({apis:['setTimeout']});
+    const p={...defaults,id:'a'},errors=[];let queue=Promise.resolve(),generated=0,writes=0;
+    const enqueue=run=>{const job=queue.then(run);queue=job.catch(()=>{});return job;};
+    const persist=createSettingsPersistence({saveNow:()=>++writes===1?new Promise(()=>{}):true});
+    const previews=createProfilePreviews({profiles:()=>[p],library:()=>[],enqueue,
+        generate:async()=>{generated++;return 'png';},saveImage:async()=>'/preview.png',persist,onError:error=>errors.push(error)});
+    const first=previews.refresh(p);await turn();
+    assert.equal(previews.state(p).status,'例图已生成，保存中…');assert.equal(p.preview.url,'/preview.png');
+    assert.equal(previews.refresh(p),first);
+    let next=false;await enqueue(async()=>{next=true;});assert.equal(next,true);
+    t.mock.timers.tick(30000);await turn();
+    assert.equal(previews.state(p).busy,false);assert.equal(previews.state(p).status,'保存待确认');
+    await first;assert.equal(p.preview.url,'/preview.png');assert.equal(errors.length,1);assert.match(errors[0].message,/无需重新生成/);
+    await persist();await previews.refresh(p,{ifChanged:true});
+    assert.equal(writes,2);assert.equal(generated,1);assert.equal(previews.state(p).status,'');
+});
 test('samples share editable prompt, square size and seed, without mutating the real profile',()=>{
  const p={...defaults,width:1216,height:832,seed:-1,positive:'front',positiveSuffix:'tail',vibeMode:'random',vibes:[{id:'a',key:'one',strength:.4},{id:'b',key:'two',strength:.5}]},before=JSON.stringify(p);
  const a=sampleRequest(p,[],'adult cat, flowers'),b=sampleRequest(p,[],'adult cat, flowers');
@@ -70,5 +111,13 @@ test('preview generation and image storage have distinct progress and failures d
         saveImage:async()=>{statuses.push(previews.state(p).status);throw Error('storage offline');},
         persist:async()=>writes++,onError:error=>errors.push(error)});
     await previews.refresh(p);assert.deepEqual(statuses,['生成中…','保存图片…']);assert.equal(writes,0);
-    assert.equal(p.preview,undefined);assert.equal(previews.state(p).status,'生成失败');assert.equal(errors.length,1);
+    assert.equal(p.preview,undefined);assert.equal(previews.state(p).status,'例图未保存');assert.equal(errors.length,1);
+});
+test('a definite preview storage rejection is not retried automatically but can be explicitly retried',async()=>{
+    const p={...defaults,id:'a'};let calls=0,generated=0;
+    const previews=createProfilePreviews({profiles:()=>[p],library:()=>[],enqueue:run=>Promise.resolve().then(run),
+        generate:async()=>{generated++;return 'png';},saveImage:async()=>{if(++calls===1)throw Error('storage unavailable');return '/retry.png';},persist:async()=>{}});
+    await previews.refresh(p);assert.equal(previews.state(p).status,'例图未保存');
+    await previews.refresh(p,{ifChanged:true});assert.equal(generated,1);assert.equal(calls,1);
+    await previews.refresh(p);assert.equal(p.preview.url,'/retry.png');assert.equal(generated,2);assert.equal(calls,2);
 });

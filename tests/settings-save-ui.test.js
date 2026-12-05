@@ -92,6 +92,53 @@ test('settings acknowledgement, concurrent editing and preview progress stay acc
                 await page.screenshot({path:`docs/local/settings-save-${tt?'tt':'st'}-${width}.png`});
             }
             await releaseSave();await page.waitForFunction(()=>[...document.querySelectorAll('.miao-profile-samples button')].some(b=>b.textContent==='刷新例图'&&!b.disabled));
+
+            // A completed image must remain usable when host settings never acknowledge.
+            await page.clock.install();
+            const beforeTimeout=await page.evaluate(()=>{delete window.preview.releaseSettingsSave;return window.preview.calls.length;});
+            await page.getByRole('button',{name:'刷新例图',exact:true}).click();await waitForSave();
+            const savedURL=await page.evaluate(()=>window.preview.settings.profiles[window.preview.settings.active].preview.url);
+            await page.clock.fastForward(30000);
+            await page.waitForFunction(()=>[...document.querySelectorAll('.miao-sample-status')].some(n=>n.textContent==='保存待确认'));
+            assert.equal(await page.getByRole('button',{name:'刷新例图',exact:true}).isEnabled(),true);
+            assert.equal(await page.evaluate(()=>window.preview.settings.profiles[window.preview.settings.active].preview.url),savedURL);
+            await page.evaluate(()=>window.preview.holdSettingsSave=false);await releaseSave();
+            await save.click();await page.waitForFunction(()=>document.querySelector('.miao-save-button').textContent==='已保存');
+            assert.equal(await page.evaluate(()=>window.preview.calls.length),beforeTimeout+1,'retrying settings must not generate another image');
+
+            // Store a real fixture file, but hold its HTTP response while another preview queues.
+            await page.evaluate(hide=>{
+                const original=window.fetch;window.preview.hideRecoveryFiles=hide;
+                window.fetch=(url,options)=>url==='/api/images/list'&&window.preview.hideRecoveryFiles?Promise.resolve(Response.json([])):original(url,options);
+            },tt);
+            let releaseUpload,stored,intercepted=false;
+            const uploadGate=new Promise(resolve=>releaseUpload=resolve),uploaded=new Promise(resolve=>stored=resolve);
+            await page.route('**/fixture-image-save',async route=>{
+                if(intercepted||!route.request().postDataJSON().name.startsWith('sample-'))return route.continue();
+                intercepted=true;
+                const response=await route.fetch();stored();await uploadGate;await route.fulfill({response});
+            });
+            try{
+                await page.getByRole('button',{name:'刷新例图',exact:true}).click();await uploaded;
+                const original=await page.evaluate(()=>window.preview.settings.active);
+                await page.locator('.miao-sample-tile').nth(original===0?1:0).click();
+                await page.getByRole('button',{name:'刷新例图',exact:true}).click();
+                assert.equal(await page.evaluate(()=>window.preview.calls.length),beforeTimeout+2,'the next generation waits for image storage');
+                await page.clock.fastForward(30000);
+                if(tt){
+                    await page.waitForFunction(()=>[...document.querySelectorAll('.miao-sample-status')].some(n=>n.textContent==='保存待确认'));
+                    assert.equal(await page.evaluate(index=>window.preview.settings.profiles[index].preview.url,original),savedURL,'missing lookup preserves the old preview');
+                    await page.locator('.miao-sample-tile').nth(original).click();
+                    await page.evaluate(()=>window.preview.hideRecoveryFiles=false);
+                    await page.getByRole('button',{name:'找回例图',exact:true}).click();
+                }
+                await page.waitForFunction(({index,old})=>window.preview.settings.profiles[index].preview.url!==old,{index:original,old:savedURL});
+                await page.waitForFunction(()=>[...document.querySelectorAll('.miao-profile-samples button')].some(b=>b.textContent==='刷新例图'&&!b.disabled));
+                assert.equal(await page.evaluate(()=>window.preview.calls.length),beforeTimeout+3,'recovery does not regenerate and the next queued generation runs');
+                const recovered=await page.evaluate(index=>window.preview.settings.profiles[index].preview.url,original);
+                const response=await page.request.get(url+recovered);assert.equal(response.status(),200);assert.ok((await response.body()).length>0,'the recovered URL reads the stored file');
+                assert.equal(await page.getByRole('button',{name:'找回例图',exact:true}).count(),0,'recovery control disappears once linked');
+            }finally{const responseArrived=page.waitForResponse('**/fixture-image-save');releaseUpload();await responseArrived;}
             assert.deepEqual(errors,[]);await page.close();
         }
     }finally{if(browser)await browser.close();server.kill('SIGTERM');}

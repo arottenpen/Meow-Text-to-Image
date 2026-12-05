@@ -268,6 +268,8 @@ export function createSettingsPanel({settings,save:saveSettings,persistSettings,
             }
             const samples=node('section',undefined,'miao-profile-samples'),sampleHeading=node('div',undefined,'miao-section-toolbar');sampleHeading.append(node('h3','当前配置例图'));
             const refreshSample=node('button','刷新例图','miao-button');refreshSample.type='button';sampleHeading.append(refreshSample);samples.append(sampleHeading);
+            const recoverSample=node('button','找回例图','miao-button');recoverSample.type='button';recoverSample.title='只检查已保存的图片，不重新生成';sampleHeading.append(recoverSample);
+            recoverSample.onclick=safe(()=>refreshProfilePreview(p,{recoverOnly:true}));
             const enlargeSample=node('button','放大例图','miao-button');enlargeSample.type='button';enlargeSample.disabled=!p.preview?.url;sampleHeading.append(enlargeSample);
             enlargeSample.onclick=safe(async()=>{if(!p.preview?.url)return;enlargeSample.disabled=true;try{await openImage(p.preview.url);}finally{paintPreviews();}});
             const gallery=node('div',undefined,'miao-sample-gallery'),views=[];gallery.dataset.scrollKey='profile-gallery';gallery.setAttribute('role','group');gallery.setAttribute('aria-label','配置例图选择');samples.append(gallery);strategy.insertBefore(samples,eggToggle);
@@ -298,7 +300,7 @@ export function createSettingsPanel({settings,save:saveSettings,persistSettings,
                 try{await commitPage();save();await refreshProfilePreview(p);}
                 finally{preparingPreview=false;if(!disposed&&epoch===renderEpoch)paintPreviews();}
             });
-            paintPreviews=()=>{for(const view of views){const state=getPreviewState(view.profile);const failed=!!state.url&&view.failedURL===state.url;view.image.hidden=!state.url||failed;view.empty.hidden=!!state.url&&!failed;view.empty.textContent=failed?'图片不存在':'暂无例图';if(state.url&&!failed)bindImage(view.image,state.url,{lazy:true});view.status.textContent=state.status;view.status.hidden=!state.status;}const state=getPreviewState(p);enlargeSample.disabled=!state.url;refreshSample.disabled=preparingPreview||state.busy;refreshSample.textContent=state.busy?state.status:preparingPreview?'准备例图…':'刷新例图';};paintPreviews();
+            paintPreviews=()=>{for(const view of views){const state=getPreviewState(view.profile);const failed=!!state.url&&view.failedURL===state.url;view.image.hidden=!state.url||failed;view.empty.hidden=!!state.url&&!failed;view.empty.textContent=failed?'图片不存在':'暂无例图';if(state.url&&!failed)bindImage(view.image,state.url,{lazy:true});view.status.textContent=state.status;view.status.hidden=!state.status;}const state=getPreviewState(p);recoverSample.hidden=!state.recoverable;recoverSample.disabled=state.busy;enlargeSample.disabled=!state.url;refreshSample.disabled=preparingPreview||state.busy;refreshSample.textContent=state.busy?state.status:preparingPreview?'准备例图…':'刷新例图';};paintPreviews();
             field(profiles,'配置名称',p.name,v=>{p.name=v;paintNames(p);save();});
             const modelOptions=models.some(([id])=>id===p.model)?models:[[p.model,p.model],...models];
             field(profiles,'NAI 模型',p.model,v=>{p.model=v;p.qualityPreset=resolvePresetId(v,'quality',p.qualityPreset);p.ucPreset=resolvePresetId(v,'uc',p.ucPreset);save();render();},{options:modelOptions});
