@@ -2389,3 +2389,10 @@ dialog.miao-settings-window[open]:has(.miao-settings[data-section=overview]) {he
 .miao-image-lock>.miao-image-lock-icon {display:block;width:100%;height:100%;}
 .miao-image-lock:disabled,.miao-image-spoiler:disabled {cursor:wait;}
 @media(prefers-reduced-motion:reduce){.miao-image-lock {transition:none;}}
+
+/* Keep chat image geometry when src is parked; status must not move later floors. */
+.miao-image-card>img[data-miao-chat-viewport] {aspect-ratio:var(--miao-image-ratio,1);}
+.miao-image-card>img[data-miao-load-state=suspended] {visibility:hidden;}
+.miao-image-card:has(>img[data-miao-chat-viewport])>.miao-image-load-status {
+    position:absolute;inset:auto 4px 4px;text-align:center;pointer-events:none;
+}

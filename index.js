@@ -404,8 +404,8 @@ function makeCard(message,block,parsedBlocks=blocks(message),view=cardView(messa
     if(current?.url&&!current.deleted){
         const loading=el('span','','miao-image-load-status');loading.setAttribute('role','status');
         const image=el('img');image.alt='生成的剧情插图';
-        bindImage(image,current.url,{lazy:true,decode:true,onState:phase=>{
-            loading.hidden=phase==='ready';loading.textContent=({preparing:'准备 JPG 图片中',loading:'读取图片中',decoding:'解码图片中',error:'图片读取失败，请刷新重试'})[phase]||'';
+        bindImage(image,current.url,{lazy:true,decode:true,viewport:true,onState:phase=>{
+            loading.hidden=phase==='ready'||phase==='suspended';loading.textContent=({preparing:'准备 JPG 图片中',loading:'读取图片中',decoding:'解码图片中',error:'图片读取失败，请刷新重试'})[phase]||'';
         }});image.draggable=false;image.tabIndex=0;image.setAttribute('role','button');
         const setRatio=(width,height)=>{if(width>0&&height>0&&Number.isFinite(width/height))card.style.setProperty('--miao-image-ratio',String(width/height));};
         setRatio(current.request?.width,current.request?.height);
@@ -591,7 +591,7 @@ function renderMessageElement(mes){
                 old.dataset.status=view.status;
                 // This bind is a no-op for an unchanged source/format, and can
                 // recover a previously failed JPG conversion without new DOM.
-                if(image)bindImage(image,view.current.url,{lazy:true,decode:true});
+                if(image)bindImage(image,view.current.url,{lazy:true,decode:true,viewport:true});
                 continue;
             }
             const card=makeCard(message,block,found,view);
@@ -651,6 +651,7 @@ function observeChat(){
         for(let parent=root.parentNode;parent;parent=parent.parentNode)chatRootObserver.observe(parent,{childList:true});
     }else chatRootObserver.observe(document.body,{childList:true,subtree:true});
     chatObserver?.disconnect();observedChat=root;
+    imagePresentation.setChatRoot(root);
     if(!root)return;
     if(!chatObserver)chatObserver=new MutationObserver(handleChatMutations);
     // Non-stream modes use host edit/finalization events during a reply. Keep
