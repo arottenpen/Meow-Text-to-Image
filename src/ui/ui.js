@@ -17,7 +17,7 @@ import {onlineEncodingAvailable,resolveCustomEndpoints} from '../novelai/nai-con
 const models=[['nai-diffusion-5-full','V5 Full'],['nai-diffusion-5-curated','V5 Curated'],['nai-diffusion-4-5-full','V4.5 Full'],['nai-diffusion-4-5-curated','V4.5 Curated'],['nai-diffusion-4-full','V4 Full'],['nai-diffusion-4-curated-preview','V4 Curated'],['nai-diffusion-3','V3 Anime'],['nai-diffusion-furry-3','V3 Furry']];
 const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
 const panelMemory=new WeakMap();
-export function createSettingsPanel({settings,save:saveSettings,persistSettings,confirmDeleteProfiles,confirmCustomVibeOrigin,exportPromptFile,restorePromptPreview,refreshProfilePreview,getPreviewState,initialTab,initialFavorite,favorites,saveFavorite,removeFavorite,generateFavorite,sceneFromImage,collectImage,imageFavorites,theme,onTheme,onChange,onError,saveKey,saveCustomConnection,testImage,installBundledRegex,installRegex,listImages,deleteImages,cleanOldImages,changeFolder,saveCapture,queueStatus,openImage,downloadImages,bindImage,onExportFormatChange,chooseFloatingIcon,checkUpdate,installUpdate,refreshPage,listVibes,importVibeFiles,exportVibeFiles,encodeVibe,deleteVibe,renameVibe,directKeyStatus,clearDirectKey,setRememberDirectKey,closeSettings}) {
+export function createSettingsPanel({settings,save:saveSettings,persistSettings,confirmDeleteProfiles,confirmCustomVibeOrigin,exportPromptFile,restorePromptPreview,refreshProfilePreview,getPreviewState,initialTab,initialFavorite,favorites,saveFavorite,removeFavorite,generateFavorite,sceneFromImage,collectImage,imageFavorites,theme,onTheme,onChange,onError,saveKey,saveCustomConnection,testImage,installBundledRegex,installRegex,listImages,deleteImages,cleanOldImages,changeFolder,saveCapture,queueStatus,openImage,downloadImages,bindImage,onExportFormatChange,chooseFloatingIcon,listVibes,importVibeFiles,exportVibeFiles,encodeVibe,deleteVibe,renameVibe,directKeyStatus,clearDirectKey,setRememberDirectKey,closeSettings}) {
     const memory=panelMemory.get(settings)||{galleryTop:0};panelMemory.set(settings,memory);
     const root=node('section',undefined,'miao-settings');root.id='miao-nai-settings';
     const inputSaves=createInputSaveQueue({save:saveSettings,onError}),save=()=>{editRevision++;const button=root.querySelector('.miao-save-button');if(button&&!button.disabled&&button.textContent!=='保存')button.textContent='保存';inputSaves.request();};
@@ -28,35 +28,10 @@ export function createSettingsPanel({settings,save:saveSettings,persistSettings,
     root.addEventListener('focusout',flushInput);
     win.addEventListener('pagehide',flushInput);
     root.disposeSettings=()=>{disposed=true;win.removeEventListener('pagehide',flushInput);inputSaves.dispose();};
-    const versionLabel=node('span','版本读取中…','miao-version');
     let activeTab=initialTab||'overview',fieldId=0,promptTab='positive',selectedVibeId=null,samplePromptDraft=memory.samplePromptDraft,sortingProfiles=false;
     const safe=fn=>async()=>{try{await fn();}catch(e){onError(e);}};
-    const updateBox=node('div',undefined,'miao-update-status');updateBox.setAttribute('aria-live','polite');
     let paintPreviews=()=>{},renderEpoch=0,batchExport=false;const exportSelection=new Set();
     let batchVibes=false,vibeTransferBusy=false;const vibeSelection=new Set();
-    let updateData=null,updateBusy=false,updateError='',updated=false;
-    function paintUpdate(){
-        updateBox.replaceChildren();
-        if(updateBusy){updateBox.append(node('span','检查中…'));return;}
-        if(updated){updateBox.append(node('span','更新完成…'));return;}
-        if(updateError)updateBox.append(node('span',updateError));
-        else updateBox.append(node('span',updateData?.isUpToDate===false?'发现新版本':updateData?'已是最新':''));
-        action(updateBox,'检查并更新',async()=>{
-            updateBusy=true;updateError='';paintUpdate();
-            try{updateData=await checkUpdate(true);if(updateData.needsReload||updateData.isUpToDate===false){if(!updateData.needsReload)await installUpdate();updated=true;paintUpdate();await refreshPage();}}
-            catch(error){updateError=error.message;updated=false;}
-            finally{updateBusy=false;paintUpdate();}
-        });
-    }
-    async function checkLatest(force=false){updateBusy=true;paintUpdate();try{updateData=await checkUpdate(force);}catch(error){updateError=error.message;}finally{updateBusy=false;paintUpdate();}}
-    async function readVersion(){
-        try{
-            const response=await fetch(new URL('../../manifest.json',import.meta.url),{cache:'no-store'});
-            if(!response.ok)throw Error('版本读取失败');
-            const {version}=await response.json();
-            versionLabel.textContent=typeof version==='string'&&version.trim()?`v${version.trim()}`:'版本未知';
-        }catch{versionLabel.textContent='版本未知';}
-    }
     function action(parent,label,fn,primary=false) {
         const b=node('button',label,`miao-button${primary?' miao-primary':''}`);b.type='button';
         const invoke=safe(async()=>{if(b.disabled)return;b.disabled=true;try{await fn();}finally{b.disabled=false;}});if(/^(删除|清理)/.test(label))bindButtonPress(b,invoke);else b.onclick=invoke;parent.append(b);return b;
@@ -523,7 +498,7 @@ export function createSettingsPanel({settings,save:saveSettings,persistSettings,
             const cleanDates=action(controls,'清理选中日期',async()=>{if(!selected.size)throw new Error('请先勾选需要清理的日期');if(await deleteImages(selectedFolder,images.filter(i=>selected.has(i.day)).map(i=>i.name)))await refresh();});
             refresh();
         }
-        const footer=node('footer',undefined,'miao-footer');footer.append(node('span','by 喵喵电波-NUE','miao-credit'),versionLabel,updateBox);root.append(footer);
+        const footer=node('footer',undefined,'miao-footer');footer.append(node('span','by 喵喵电波-NUE','miao-credit'));root.append(footer);
         const restore=()=>{if(epoch!==renderEpoch)return;
             if(keep)for(const item of root.querySelectorAll('[data-scroll-key]')){const position=positions.get(item.dataset.scrollKey);if(position){item.scrollTop=position.top;item.scrollLeft=position.left;}}
             const gallery=root.querySelector('.miao-sample-gallery');if(gallery)gallery.scrollTop=galleryTop;
@@ -535,5 +510,5 @@ export function createSettingsPanel({settings,save:saveSettings,persistSettings,
     root.addEventListener('miao-key-changed',()=>root.onKeyChanged?.());
     root.addEventListener('miao-profile-previews',()=>paintPreviews());
     root.addEventListener('miao-open-section',event=>{const detail=typeof event.detail==='string'?{section:event.detail}:event.detail||{};if(detail.section==='resources'||detail.section==='favorites'&&favoritesEnabled(settings)){activeTab=detail.section;initialFavorite=detail.favorite;render();root.closest('.popup-content')?.scrollTo({top:0});}});
-    render();readVersion();checkLatest(false);return root;
+    render();return root;
 }

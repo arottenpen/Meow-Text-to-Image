@@ -1,20 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {createExtensionUpdater} from '../src/platform/updates.js';
 import {downloadImageSelection,downloadLocalPNG,downloadBrowserBlob} from '../src/images/downloads.js';
-for(const folder of ['Mewo-Text-to-Image','Meow-Text-to-Image'])test(`update checks cache and only update the installed ${folder} in its own scope`,async()=>{
-    const calls=[];
-    const updater=createExtensionUpdater({moduleURL:`https://tavern/scripts/extensions/third-party/${folder}/index.js`,getGlobal:name=>name==='third-party/'+folder,getHeaders:()=>({'X-CSRF-Token':'test'}),fetchImpl:async(url,options)=>{calls.push({url,...JSON.parse(options.body)});return Response.json({isUpToDate:false});}});
-    await Promise.all([updater.check(),updater.check()]);await updater.check();assert.equal(calls.length,1);
-    await updater.check(true);assert.equal(calls.length,2);
-    await updater.install();assert.equal((await updater.check()).needsReload,true);assert.equal(calls.length,4);
-    assert.deepEqual(calls.map(c=>c.url),['/api/extensions/version','/api/extensions/version','/api/extensions/update','/api/extensions/version']);
-    for(const call of calls){assert.equal(call.extensionName,folder);assert.equal(call.global,true);}
-    assert.throws(()=>createExtensionUpdater({moduleURL:'https://example.com/index.js'}),/安装目录/);
-});
-test('failed update remains an error and never pretends it was installed',async()=>{
-    const updater=createExtensionUpdater({moduleURL:'https://tavern/third-party/miao/index.js',getHeaders:()=>({}),fetchImpl:async()=>new Response('Forbidden',{status:403})});
-    await assert.rejects(updater.install(),/403/);await assert.rejects(updater.check(),/403/);
-});
 test('selected images download separately with original names and image contents',async()=>{
     const requests=[],saves=[];
     await downloadImageSelection([{name:'first.png',url:'/first'},{name:'second.png',url:'/second'}],{

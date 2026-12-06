@@ -12,10 +12,12 @@ test('settings home and dragging preserve drafts and leave the chat interactive 
   browser=await chromium.launch({channel:process.env.MIAO_BROWSER_CHANNEL||'chrome',headless:true});
   for(const tt of [false,true]){
    const page=await browser.newPage({viewport:{width:1280,height:900},hasTouch:tt}),errors=[];page.on('pageerror',error=>errors.push(error.message));
+   const versionRequests=[];page.on('request',request=>{const path=new URL(request.url()).pathname;if(path.endsWith('/manifest.json')||path==='/api/extensions/version'||path==='/api/extensions/update')versionRequests.push(path);});
    await page.goto(url+'/?settings-smoke&manual-delete'+(tt?'&tt':''));await page.locator('#miao-nai-menu').waitFor();
    await page.evaluate(()=>{window.preview.settings.promptFavoritesEnabled=true;const probe=document.createElement('button');probe.id='chat-probe';probe.textContent='聊天测试';probe.style='position:fixed;left:8px;bottom:8px;z-index:1';probe.onclick=()=>window.chatProbeClicked=true;document.body.append(probe);});
    await page.locator('#miao-nai-menu').click();await page.locator('.miao-settings[data-section=overview]').waitFor();
    assert.equal(await page.locator('.miao-settings-window').getAttribute('aria-modal'),'false');
+   assert.equal(await page.locator('.miao-version,.miao-update-status').count(),0);assert.equal(await page.getByRole('button',{name:'检查并更新',exact:true}).count(),0);assert.equal(await page.locator('.miao-footer').textContent(),'by 喵喵电波-NUE');
    assert.equal(await page.locator('.miao-overview-row').count(),6);assert.equal(await page.locator('.miao-home-summary,.miao-home-tip').count(),0);assert.equal(await page.locator('.miao-window-grip').count(),1);assert.equal(await page.locator('.miao-window-toggle,.miao-window-logo').count(),0);
    const handle=page.locator('.miao-window-handle'),rect=await handle.boundingBox();
    await page.mouse.move(rect.x+rect.width/2,rect.y+rect.height/2);await page.mouse.down();await page.mouse.move(18,22,{steps:8});await page.mouse.up();
@@ -71,7 +73,7 @@ test('settings home and dragging preserve drafts and leave the chat interactive 
    const remembered=await page.evaluate(()=>structuredClone(window.preview.settings.windowPosition));await page.locator('#miao-nai-menu').click();await shell.waitFor();
    assert.deepEqual(await page.evaluate(()=>window.preview.settings.windowPosition),remembered);assert.equal(await shell.getAttribute('data-collapsed'),null);
    await page.getByRole('button',{name:'关闭设置',exact:true}).click();await shell.waitFor({state:'detached'});
-   assert.equal(await page.locator('[inert]').count(),0);assert.equal(await page.evaluate(()=>window.preview.calls.length),0);assert.deepEqual(errors,[]);await page.close();
+   assert.equal(await page.locator('[inert]').count(),0);assert.equal(await page.evaluate(()=>window.preview.calls.length),0);assert.deepEqual(errors,[]);assert.deepEqual(versionRequests,[],'opening, switching sections and reopening never read the version or check/install updates');await page.close();
   }
  }finally{await browser?.close();server.kill();}
 });

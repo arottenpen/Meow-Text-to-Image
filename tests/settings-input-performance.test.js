@@ -55,7 +55,7 @@ test('panel lifecycle listeners flush drafts and detach pagehide handling when c
     win.removeEventListener=(name,fn)=>{if(name==='pagehide')pagehideListeners--;remove(name,fn);};
     root.ownerDocument={defaultView:win};root.querySelector=()=>null;
     const context={root,saveSettings:()=>saved++,onError:e=>{throw e;},createInputSaveQueue:options=>createInputSaveQueue({...options,setTimer:fn=>{timers.set(++id,fn);return id;},clearTimer:id=>timers.delete(id)})};
-    vm.createContext(context);vm.runInContext(source.slice(source.indexOf('    const inputSaves='),source.indexOf('    const versionLabel=')),context);
+    vm.createContext(context);vm.runInContext(source.slice(source.indexOf('    const inputSaves='),source.indexOf('    let activeTab=')),context);
     const type=()=>vm.runInContext('inputSaves.input(()=>save());',context);
     type();assert.equal(saved,0);root.dispatchEvent(new Event('focusout'));assert.equal(saved,1);
     type();win.dispatchEvent(new Event('pagehide'));assert.equal(saved,2);

@@ -33,10 +33,7 @@ test('extension entry resolves every local module and keeps host imports at the 
     assert.deepEqual(readdirSync(root).filter(name=>name.endsWith('.js')),['index.js']);
 });
 
-test('settings version and bundled resources resolve from their original extension root',()=>{
-    const uiURL=pathToFileURL(resolve(root,'src/ui/ui.js'));
-    const ui=readFileSync(uiURL,'utf8'),manifestPath=ui.match(/new URL\('([^']*manifest\.json)',import\.meta\.url\)/)?.[1];
-    assert.ok(manifestPath);assert.equal(fileURLToPath(new URL(manifestPath,uiURL)),resolve(root,'manifest.json'));
+test('host manifest and bundled resources resolve from their original extension root',()=>{
     const manifest=JSON.parse(readFileSync(resolve(root,'manifest.json'),'utf8'));
     assert.equal(manifest.js,'index.js');assert.ok(existsSync(resolve(root,manifest.css.split('?')[0])));
     const entry=readFileSync(resolve(root,'index.js'),'utf8');assert.match(entry,/const base=new URL\('\.',import\.meta\.url\)/);
