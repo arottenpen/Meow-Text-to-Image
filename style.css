@@ -1329,9 +1329,10 @@
 }
 
 .miao-image-operations[data-has-delete=true] {
-    grid-template-columns: repeat(4,minmax(0,1fr));
+    grid-template-columns: repeat(3,minmax(0,1fr));
 }
-.miao-image-operations[data-has-delete=true][data-favorites=true] {grid-template-columns:repeat(3,minmax(0,1fr));}
+.miao-image-favorite {white-space:normal;overflow-wrap:anywhere;}
+.miao-image-favorite[aria-pressed=true] {font-weight:700;}
 #miao-nai-settings[data-favorites-enabled=true]>.miao-tabs {grid-template-columns:repeat(6,minmax(0,1fr))!important;}
 
 .miao-image-viewer {

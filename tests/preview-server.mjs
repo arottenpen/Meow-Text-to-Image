@@ -13,6 +13,8 @@ publicFiles.add('src/chat/stream-scheduler.js');
 publicFiles.add('src/chat/render-scheduler.js');
 publicFiles.add('src/ui/input-save-queue.js');
 publicFiles.add('src/images/generated-image-previews.js');
+publicFiles.add('src/images/image-favorites.js');
+publicFiles.add('src/ui/image-favorite-button.js');
 publicFiles.add('src/images/preview-recovery.js');
 const manifest=JSON.parse(await readFile(new URL('manifest.json',root),'utf8'));
 const savedPreviewImages=new Map();

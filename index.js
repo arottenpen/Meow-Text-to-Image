@@ -1,5 +1,7 @@
 import {createRenderScheduler} from './src/chat/render-scheduler.js';
 import {createStreamScheduler,streamOnlyMutations} from './src/chat/stream-scheduler.js';
+import {createImageFavorites} from './src/images/image-favorites.js';
+import {createImageFavoriteButton,updateImageFavoriteButton,refreshImageFavoriteButtons} from './src/ui/image-favorite-button.js';
 import {planHistoryCleanup,isProtectedHistoryImage} from './src/images/image-cleanup.js';
 import {createErrorView} from './src/ui/error-view.js';
 import {summarizeError} from './src/platform/error-summary.js';
@@ -107,6 +109,7 @@ if(generationOptionsMigrated||connectionMigrated||generationModeMigrated)save();
 const enqueue=run=>{const job=queue.then(run);queue=job.catch(()=>{});return job;};
 const persistSettings=createSettingsPersistence({saveNow:async()=>{const host=await import('../../../../script.js');return host.saveSettings();},cancelPending:()=>ctx().saveSettingsDebounced.cancel?.(),source:ctx().eventSource,event:ctx().eventTypes.SETTINGS_UPDATED});
 const favorites=createFavorites({settings,persist:persistSettings});
+const imageFavorites=createImageFavorites({settings,persist:persistSettings,onChange:()=>refreshImageFavoriteButtons(document,imageFavorites)});
 const imagePresentation=createImagePresentation({getFormat:()=>settings.exportFormat,fetchImage:url=>hostFetch(url),saveJPEG:async(blob,folder,name)=>saveBase64AsFile(await blobBase64(blob),folder,name,'jpg'),onError:error=>notices.error('JPG 转换失败：'+error.message,'图片预览')});
 const bindImage=(image,url,options)=>imagePresentation.bind(image,url,options);
 async function saveGeneratedImage(data,folder,name,{chat=false}={}){
@@ -455,6 +458,7 @@ function makeCard(message,block,parsedBlocks=blocks(message),view=cardView(messa
         }
         const operations=el('div',undefined,'miao-image-operations');actions.append(operations);
         button('提示词',()=>showPrompt(current.tagPrompt??block.prompt,current.request?.vibes,current.profileName,false,true,tagEditor(message,block)),operations).setAttribute('aria-label','查看提示词');
+        operations.append(createImageFavoriteButton(imageFavorites,current.url,errorPopup));
         if(favoritesEnabled(settings))button('收藏提示词',()=>openSettings('favorites',draftFromImage(current.url,current.tagPrompt??block.prompt,current.profileName)),operations).setAttribute('aria-label','收藏提示词与例图');
         operations.dataset.favorites=String(favoritesEnabled(settings));
         button('下载',()=>downloadImage(current.url),operations).setAttribute('aria-label','下载图片');button('放大',()=>openChatImage(message,block,current.url),operations).setAttribute('aria-label','放大查看');
@@ -766,6 +770,7 @@ async function openImage(url,name,gallery,options={}) {
     const setControls=visible=>{controlsVisible=visible;if(dialog)dialog.dataset.controlsVisible=String(visible);};
     const actions=el('nav',undefined,'miao-viewer-actions'),parameters=el('button','图片参数','miao-button'),remove=el('button','删除图片','miao-button miao-danger'),regenerate=el('button','重新生成','miao-button');
     actions.setAttribute('aria-label','图片操作');parameters.type=remove.type='button';actions.append(parameters,remove);view.append(actions);
+    const favoriteImage=createImageFavoriteButton(imageFavorites,items[index].url,errorPopup);actions.prepend(favoriteImage);
     if(options.regenerate){regenerate.type='button';actions.prepend(regenerate);}
     const navigation=el('nav',undefined,'miao-gallery-navigation');navigation.setAttribute('aria-label',options.navigationLabel||'图库浏览');
     const previous=el('button','‹','miao-button'),next=el('button','›','miao-button'),position=el('span');
@@ -781,7 +786,7 @@ async function openImage(url,name,gallery,options={}) {
     };
     const paint=()=>{
         dispose();image.alt=items[index].name||'图片预览';bindImage(image,items[index].url);
-        position.textContent=`${index+1} / ${items.length}`;updateButtons();
+        position.textContent=`${index+1} / ${items.length}`;updateImageFavoriteButton(favoriteImage,imageFavorites,items[index].url);updateButtons();
         dispose=bindImageZoom(view,image,{onTap:()=>setControls(!controlsVisible),onPrevious:()=>change(-1),onNext:()=>change(1)});
     };
     bindButtonPress(previous,()=>change(-1));bindButtonPress(next,()=>change(1));paint();
@@ -954,7 +959,7 @@ function indexChatImages(){
 }
 async function cleanOldImages(folder,days,visibleImages){
     const visible=new Set(visibleImages.map(image=>image.url)),current=(await listImages(folder)).filter(image=>visible.has(image.url));
-    const plan=planHistoryCleanup(current,{days,profiles:settings.profiles,favorites:favorites.list(),base:location.href});
+    const plan=planHistoryCleanup(current,{days,profiles:settings.profiles,favorites:favorites.list(),imageFavorites:imageFavorites.list(),base:location.href});
     if(!plan.images.length){notices.info('没有符合条件的历史图片；收藏和例图会保留','历史清理');return false;}
     return deleteImages(folder,plan.images.map(image=>image.name),{preserveSamples:true,days});
 }
@@ -965,7 +970,7 @@ async function deleteImages(folder,names,{parent,preserveSamples=false,days}={})
     if(!names.length)return;
     if(names.some(name=>!allowed.has(name)))throw new Error('清理列表已变化，请刷新后重试');
     names=[...new Set(names)];
-    const protectedImage=image=>favorites.protects(image.url)||preserveSamples&&isProtectedHistoryImage(image,{profiles:settings.profiles,favorites:favorites.list(),base:location.href});
+    const protectedImage=image=>imageFavorites.protects(image.url)||favorites.protects(image.url)||preserveSamples&&isProtectedHistoryImage(image,{profiles:settings.profiles,favorites:favorites.list(),imageFavorites:imageFavorites.list(),base:location.href});
     const protectedCount=names.filter(name=>protectedImage(allowed.get(name))).length;
     names=names.filter(name=>!protectedImage(allowed.get(name)));
     if(protectedCount)notices.info(`已保留 ${protectedCount} 张收藏或配置例图`,'喵喵文生图');
@@ -1006,7 +1011,7 @@ async function openSettings(initialTab,initialFavorite,initialPage) {
     const panel=createSettingsPanel({settings,save,persistSettings,initialTab,initialFavorite,favorites,saveFavorite,generateFavorite,sceneFromImage,
         confirmCustomVibeOrigin:({generationOrigin,encodeOrigin})=>confirmSettings(`在线编码将使用同一个 API Key。生图站点：${generationOrigin}\n编码站点：${encodeOrigin}\n只有在你信任该编码站点时才继续保存。`,'确认跨站点 Vibe 编码',{confirmLabel:'确认并保存'}),
         removeFavorite:async id=>{if(!await confirmSettings('删除这条收藏？图片文件会保留。','删除收藏'))return false;await favorites.remove(id);return true;},
-        collectImage:url=>openSettings('favorites',draftFromImage(url)),
+        imageFavorites,collectImage:url=>openSettings('favorites',draftFromImage(url)),
         theme:resolvedTheme,onTheme:applyTheme,onError:errorPopup,
         confirmDeleteProfiles:profiles=>{const question=el('div'),list=el('ul',undefined,'miao-delete-profile-list');question.append(el('p',`删除选中的 ${profiles.length} 个串？`));for(const profile of profiles)list.append(el('li',profile.name));question.append(list,el('p','只移除配置，保留已保存的例图文件和聊天图片。'));return confirmSettings(question,`删除 ${profiles.length} 个串`);},
         refreshProfilePreview:(profile,options)=>profilePreviews.refresh(profile,{...options,scope:{folder:validateFolder(settings.folder),...generationOptions(settings)}}),getPreviewState:profile=>profilePreviews.state(profile),
