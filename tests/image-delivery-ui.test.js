@@ -2,12 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {loadPlaywright} from './support/playwright.mjs';
+import {assertPreviewAssets} from './support/preview-assets.mjs';
 
 test('fresh chat images bypass blocked file reads, slow queue finish and chat saves on ST and TT',{timeout:120000},async()=>{
  const {chromium}=loadPlaywright();
  const server=spawn(process.execPath,['tests/preview-server.mjs'],{env:{...process.env,MIAO_PREVIEW_PORT:'0'},stdio:['ignore','pipe','pipe']});let browser;
  try{
   const url=await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('预览启动超时')),10000);server.stdout.on('data',data=>{const match=String(data).match(/http:\/\/[^\s]+/);if(match){clearTimeout(timer);resolve(match[0]);}});server.on('exit',()=>{clearTimeout(timer);reject(Error('预览启动失败'));});});
+  await assertPreviewAssets(url);
   browser=await chromium.launch({channel:process.env.MIAO_BROWSER_CHANNEL||'chrome',headless:true});
   for(const tt of [false,true])for(const format of ['png','jpg'])for(const stalledDecode of [false,true]){
    const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true});page.setDefaultTimeout(7000);const errors=[];page.on('pageerror',error=>errors.push(error.message));

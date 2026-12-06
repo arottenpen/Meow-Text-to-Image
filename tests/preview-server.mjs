@@ -3,6 +3,7 @@
 import http from 'node:http';
 import {deflateSync} from 'node:zlib';
 import {readFile} from 'node:fs/promises';
+import {resolvePreviewAsset} from './support/preview-assets.mjs';
 import {LeaseQueue} from '../queue-service/queue.mjs';
 import {queueCapabilities} from '../shared/queue-protocol.js';
 const root=new URL('../',import.meta.url);
@@ -911,10 +912,10 @@ else if(req.url?.startsWith('/fixture-host/')){
     body=(await readFile(new URL((host==='tt'?'src/':'public/')+'css/'+file,'file://'+hostRoot.replace(/\/$/,'')+'/'),'utf8')).replace(/^@import[^;]+;/gm,'');type='text/css';
 }
 else if(/^\/css\/(fontawesome|solid|brands)\.min\.css$/.test(req.url)){
-    const file=req.url.split('/').at(-1);body=await readFile(process.env.MIAO_ST_ROOT+'/public/css/'+file);type='text/css';
+    body=await readFile(resolvePreviewAsset(req.url));type='text/css';
 }
 else if(/^\/webfonts\/fa-(solid-900|brands-400)\.woff2$/.test(req.url)){
-    body=await readFile(process.env.MIAO_ST_ROOT+'/public'+req.url);type='font/woff2';
+    body=await readFile(resolvePreviewAsset(req.url));type='font/woff2';
 }
 else if(req.url==='/script.js')body=`export async function saveSettings(){if(window.preview.holdSettingsSave)await new Promise(resolve=>window.preview.releaseSettingsSave=resolve);if(window.preview.failSettingsSave)return false;window.preview.settingsSaves=(window.preview.settingsSaves||0)+1;await window.preview.emit('SETTINGS_UPDATED');}`;
 else if(req.url==='/scripts/extensions.js')body=mock;
@@ -922,9 +923,7 @@ else if(req.url==='/scripts/popup.js')body=popup;
 else if(req.url==='/scripts/utils.js')body=`let saved=1892737847709;export async function saveBase64AsFile(data,folder,prefix,extension='png'){if(window.preview.failImageSave)throw Error('fixture storage HTTP 500');if(new URL(location.href).searchParams.has('favorites')||folder==='miao-nai-jpg'||folder==='miao-nai-thumbnails'||folder==='miao-nai-favorites'||new URL(location.href).searchParams.has('samples-archives')||new URL(location.href).searchParams.has('prompt-files')){const name=prefix+'.'+extension;(window.preview.imageWrites??=[]).push({folder,name,data});if(folder===window.preview.settings.folder)window.preview.files.push(name);await fetch('/fixture-image-save',{method:'POST',body:JSON.stringify({data,folder,name})});return '/user/images/'+folder+'/'+name;}return '/user/images/miao-nai/miao-'+(saved++)+'.png';}export async function download(blob,name,type){if(new URL(location.href).searchParams.has('vibe-files')||new URL(location.href).searchParams.has('export-format')||new URL(location.href).searchParams.has('prompt-files')||new URL(location.href).searchParams.has('feature-update')||new URL(location.href).searchParams.has('export-update'))(window.preview.exported??=[]).push({blob,name});(window.preview.nativeDownloads??=[]).push({name,type,size:blob.size});return {delivered:true};}`;
 else if(req.url==='/scripts/secrets.js')body=`export const SECRET_KEYS={NOVEL:'novel'};export async function writeSecret(){window.preview.secretWrites=(window.preview.secretWrites||0)+1;return 'fixture-id';}`;
 else if(req.url==='/scripts/user.js')body=`export const getCurrentUserHandle=()=>'miao-preview-user';`;
-else if(req.url==='/lib/jszip.min.js'&&process.env.MIAO_ST_ROOT)body=await readFile(new URL('public/lib/jszip.min.js', 'file:///'+process.env.MIAO_ST_ROOT.replaceAll('\\','/').replace(/\/$/,'')+'/'));
-else if(req.url==='/lib/showdown.js'&&process.env.MIAO_SHOWDOWN_PATH){body=await readFile(process.env.MIAO_SHOWDOWN_PATH);}
-else if(req.url==='/lib/showdown.js'&&process.env.MIAO_ST_ROOT)body=await readFile(new URL('node_modules/showdown/dist/showdown.js','file:///'+process.env.MIAO_ST_ROOT.replaceAll('\\','/').replace(/\/$/,'')+'/'));
+else if(req.url==='/lib/jszip.min.js'||req.url==='/lib/showdown.js')body=await readFile(resolvePreviewAsset(req.url));
 else if(req.url.startsWith('/fixture-image/')){const size=req.url.includes('landscape')?[1216,832]:req.url.includes('portrait')?[832,1216]:[1024,1024];body='<svg xmlns="http://www.w3.org/2000/svg" width="'+size[0]+'" height="'+size[1]+'" viewBox="0 0 '+size.join(' ')+'"><rect width="100%" height="100%" fill="#253b55"/><rect x="24" y="24" width="'+(size[0]-48)+'" height="'+(size[1]-48)+'" rx="8" fill="#314d6b" stroke="#94adc7" stroke-width="2"/><path d="M24 '+(size[1]*.75)+' L'+(size[0]*.38)+' '+(size[1]*.4)+' L'+(size[0]*.62)+' '+(size[1]*.68)+' L'+(size[0]*.8)+' '+(size[1]*.5)+' L'+(size[0]-24)+' '+(size[1]*.75)+'" fill="none" stroke="#7895b4" stroke-width="4"/><text x="50%" y="30%" text-anchor="middle" font-family="sans-serif" font-size="36" fill="#e6edf5">'+size.join(' × ')+'</text></svg>';type='image/svg+xml';}
 else if(req.url==='/fixture-nai.zip'){body=fixtureZip();type='application/zip';}
 else if(req.url==='/scripts/world-info.js')body=`export const world_info=window.preview.worldInfo={globalSelect:[],charLore:[]};export const world_names=[],selected_world_info=window.preview.selectedWorlds=[],worldInfoCache=window.preview.worldCache=new Map();export async function loadWorldInfo(){return null;}export async function updateWorldInfoList(){}export function onWorldInfoChange(){}export async function importWorldInfo(){}`;else if(req.url==='/scripts/extensions/regex/engine.js')body=`export const SCRIPT_TYPES={GLOBAL:0};window.preview.regexScripts=[];export function getScriptsByType(){return window.preview.regexScripts;}export async function saveScriptsByType(scripts){window.preview.regexScripts=scripts;}`;else if(req.url.startsWith(prefix)){const file=req.url.slice(prefix.length).split('?')[0];if(!publicFiles.has(file))throw Error('Not found');body=await readFile(new URL(file,root));if(file==='src/generation/generation-delay.js')body=body.toString().replace('sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))','sleep=async ms=>{(window.preview.generationDelays??=[]).push(ms);}');if(file==='index.js')body=body.toString().replace('location.reload()','(window.preview.reloads=(window.preview.reloads||0)+1)');if(file.endsWith('.css'))type='text/css';if(file.endsWith('.json'))type='application/json';}
