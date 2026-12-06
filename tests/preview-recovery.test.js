@@ -35,6 +35,67 @@ test('stored file is recovered and persisted while the next generation proceeds'
     assert.equal(f.a.preview.request.width,512);
     f.releaseUpload('/late.png');await turn();assert.equal(f.a.preview.url,'/recovered.png');
 });
+function persistenceFixture({recover=false,unconfirmed=true}={}){
+    const p={...defaults,id:'a'},profiles=[p],errors=[],calls={queued:0,generated:0,uploaded:0,lookups:0,persisted:0};
+    let retry=()=>{},prompt='adult cat';
+    const previews=createProfilePreviews({profiles:()=>profiles,library:()=>[],prompt:()=>prompt,
+        enqueue:run=>{calls.queued++;return Promise.resolve().then(run);},
+        generate:async()=>{calls.generated++;return 'png';},
+        saveImage:async()=>{calls.uploaded++;return recover?new Promise(()=>{}):'/linked.png';},
+        findImage:async()=>{calls.lookups++;return '/linked.png';},
+        persist:()=>{if(++calls.persisted===1)throw Object.assign(Error('private fixture response'),{saveUnconfirmed:unconfirmed});return retry();},
+        onError:error=>errors.push(error)});
+    return {p,profiles,previews,calls,errors,setRetry:run=>retry=run,setPrompt:value=>prompt=value};
+}
+for(const recover of [false,true])for(const unconfirmed of [false,true])test(`config-only retry after ${recover?'recovery':'upload'} and ${unconfirmed?'timeout':'failure'} never regenerates`,async t=>{
+    t.mock.timers.enable({apis:['setTimeout']});
+    const f=persistenceFixture({recover,unconfirmed}),first=f.previews.refresh(f.p);
+    if(recover){await turn();t.mock.timers.tick(30000);}await first;
+    const linked=f.p.preview,state=f.previews.state(f.p);
+    assert.equal(linked.url,'/linked.png');assert.equal(state.status,unconfirmed?'配置保存待确认':'配置保存失败');
+    assert.equal(state.recoverable,false);assert.equal(state.persistenceRetryable,true);assert.equal(state.busy,false);
+    assert.doesNotMatch(f.errors[0].message,/private fixture/);
+    await f.previews.refresh(f.p,{recoverOnly:true});assert.equal(f.calls.persisted,1);
+    let release,snapshot;f.setRetry(()=>{snapshot=structuredClone(f.profiles);return new Promise(resolve=>release=resolve);});
+    const retry=f.previews.refresh(f.p,{persistOnly:true});
+    assert.equal(f.previews.refresh(f.p,{persistOnly:true}),retry,'duplicate clicks share a single save');
+    assert.equal(f.previews.state(f.p).status,'配置保存中…');assert.equal(f.previews.state(f.p).busy,true);
+    release();await retry;
+    assert.equal(f.previews.state(f.p).status,'');assert.equal(f.previews.state(f.p).persistenceRetryable,false);
+    assert.equal(f.p.preview,linked);assert.equal(snapshot[0].preview.url,linked.url);
+    assert.deepEqual(f.calls,{queued:1,generated:1,uploaded:1,lookups:recover?1:0,persisted:2});
+    await f.previews.refresh(f.p,{persistOnly:true});assert.equal(f.calls.persisted,2);
+});
+test('a failed config retry stays actionable and clears the previous timeout distinction',async()=>{
+    const f=persistenceFixture();await f.previews.refresh(f.p);
+    f.setRetry(()=>{throw Error('private fixture retry');});await f.previews.refresh(f.p,{persistOnly:true});
+    assert.equal(f.previews.state(f.p).status,'配置保存失败');assert.equal(f.previews.state(f.p).persistenceRetryable,true);
+    assert.equal(f.previews.state(f.p).busy,false);assert.doesNotMatch(f.errors[1].message,/private fixture/);
+    f.setRetry(()=>{});await f.previews.refresh(f.p,{persistOnly:true});
+    assert.equal(f.previews.state(f.p).status,'');assert.equal(f.calls.generated,1);assert.equal(f.calls.persisted,3);
+});
+for(const change of ['edit','invalid-prompt','delete','replace-preview','replace-profile'])test('config retry respects the current association: '+change,async()=>{
+    const f=persistenceFixture();await f.previews.refresh(f.p);const linked=f.p.preview;
+    if(change==='edit')f.p.positive='new request';
+    if(change==='invalid-prompt')f.setPrompt('');
+    if(change==='delete')f.profiles.length=0;
+    if(change==='replace-preview')f.p.preview={...linked,url:'/other.png'};
+    if(change==='replace-profile')f.profiles[0]=structuredClone(f.p);
+    const retained=change==='edit'||change==='invalid-prompt';
+    assert.equal(f.previews.state(f.p).persistenceRetryable,retained);
+    await f.previews.refresh(f.p,{persistOnly:true});
+    assert.equal(f.calls.persisted,retained?2:1);assert.equal(f.calls.generated,1);assert.equal(f.calls.uploaded,1);
+    assert.equal(f.p.preview.url,change==='replace-preview'?'/other.png':'/linked.png');
+    if(retained)assert.equal(f.previews.state(f.p).status,'待更新','saving an outdated image never marks it fresh');
+    else assert.doesNotMatch(f.previews.state(f.p).status,/配置保存/);
+});
+test('changed settings still refresh their example instead of retrying an older association',async()=>{
+    const f=persistenceFixture();await f.previews.refresh(f.p);const linked=f.p.preview;
+    f.p.positive='new request';await f.previews.refresh(f.p,{ifChanged:true});
+    assert.equal(f.calls.generated,2);assert.equal(f.calls.uploaded,2);assert.equal(f.calls.persisted,2);
+    assert.notEqual(f.p.preview.signature,linked.signature);assert.equal(f.previews.state(f.p).status,'');
+});
+
 test('missing files can be looked up again without generation, upload or losing an old preview',async t=>{
     let found=false,queries=0;
     const f=fixture(t,async storage=>{queries++;assert.equal(storage.folder,'original');return found?'/found.png':null;});

@@ -33,13 +33,13 @@ test('stalled settings persistence releases preview busy state and keeps the ima
     const previews=createProfilePreviews({profiles:()=>[p],library:()=>[],enqueue,
         generate:async()=>{generated++;return 'png';},saveImage:async()=>'/preview.png',persist,onError:error=>errors.push(error)});
     const first=previews.refresh(p);await turn();
-    assert.equal(previews.state(p).status,'例图已生成，保存中…');assert.equal(p.preview.url,'/preview.png');
+    assert.equal(previews.state(p).status,'配置保存中…');assert.equal(p.preview.url,'/preview.png');
     assert.equal(previews.refresh(p),first);
     let next=false;await enqueue(async()=>{next=true;});assert.equal(next,true);
     t.mock.timers.tick(30000);await turn();
-    assert.equal(previews.state(p).busy,false);assert.equal(previews.state(p).status,'保存待确认');
+    assert.equal(previews.state(p).busy,false);assert.equal(previews.state(p).status,'配置保存待确认');
     await first;assert.equal(p.preview.url,'/preview.png');assert.equal(errors.length,1);assert.match(errors[0].message,/无需重新生成/);
-    await persist();await previews.refresh(p,{ifChanged:true});
+    await previews.refresh(p,{ifChanged:true});
     assert.equal(writes,2);assert.equal(generated,1);assert.equal(previews.state(p).status,'');
 });
 test('samples share editable prompt, square size and seed, without mutating the real profile',()=>{
@@ -68,7 +68,7 @@ test('queued edits and deleted profiles never receive stale results or extra gen
 test('save failures keep the generated sample visible and can be saved without charging again',async()=>{
  const p={...defaults,id:'a'},errors=[];let calls=0;
  const previews=createProfilePreviews({profiles:()=>[p],library:()=>[],enqueue:run=>Promise.resolve().then(run),generate:async()=>{calls++;return 'png';},saveImage:async()=>'/preview.png',persist:async()=>{throw Error('offline');},onError:e=>errors.push(e)});
- await previews.refresh(p);assert.equal(p.preview.url,'/preview.png');assert.match(errors[0].message,/例图已生成/);assert.equal(previews.state(p).status,'例图未保存');await previews.refresh(p,{ifChanged:true});assert.equal(calls,1);
+ await previews.refresh(p);assert.equal(p.preview.url,'/preview.png');assert.match(errors[0].message,/例图已关联/);assert.equal(previews.state(p).status,'配置保存失败');await previews.refresh(p,{ifChanged:true});assert.equal(calls,1);
 });
 
 test('custom ordering persists and keeps the selected config, previews and parameters attached to their IDs',()=>{
@@ -99,7 +99,7 @@ test('slow preview persistence releases the generation queue and deduplicates un
     const previews=createProfilePreviews({profiles:()=>[p],library:()=>[],enqueue,
         generate:async()=>{generated++;return 'png';},saveImage:async()=>'/preview.png',persist:async()=>{started();await gate;}});
     const first=previews.refresh(p);await saving;
-    assert.equal(previews.state(p).status,'例图已生成，保存中…');assert.equal(previews.state(p).busy,true);
+    assert.equal(previews.state(p).status,'配置保存中…');assert.equal(previews.state(p).busy,true);
     assert.equal(previews.refresh(p),first);assert.equal(previews.refresh(p,{ifChanged:true}),first);
     let next=false;await enqueue(async()=>{next=true;});assert.equal(next,true);assert.equal(generated,1);
     release();await first;assert.equal(previews.state(p).busy,false);assert.equal(previews.state(p).status,'');

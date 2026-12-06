@@ -47,17 +47,20 @@ export function createProfilePreviews({profiles,library,prompt=()=>SAMPLE_PROMPT
     const jobs=new Map();
     const current=(id,signature)=>{const p=profiles().find(item=>item.id===id);try{return p&&sampleSignature(p,library(),prompt())===signature?p:null;}catch{return null;}};
     const targetFor=job=>jobs.get(job.id)===job&&current(job.id,job.signature);
+    // A settings-only retry may keep an outdated example, but never claim a replacement.
+    const linkedFor=job=>{const p=profiles().find(item=>item.id===job.id);return jobs.get(job.id)===job&&job.preview?.url&&p?.preview===job.preview?p:null;};
     const attach=(job,url)=>{
         const target=targetFor(job);if(!target)return false;
         target.preview={url,signature:job.signature,request:structuredClone(job.request),created:Date.now()};
-        job.pendingImage=false;job.status='例图已生成，保存中…';onChange();return true;
+        job.preview=target.preview;job.pendingImage=false;job.status='配置保存中…';onChange();return true;
     };
     const persistPreview=async job=>{
-        try{await persist();job.error='';job.saveUnconfirmed=false;job.saveFailed=false;}
+        if(!linkedFor(job))return;
+        job.pendingConfig=true;job.configUnconfirmed=false;job.status='配置保存中…';onChange();
+        try{await persist();job.pendingConfig=false;job.error='';job.saveUnconfirmed=false;job.saveFailed=false;job.configUnconfirmed=false;}
         catch(error){
-            job.saveFailed=true;
-            if(error?.saveUnconfirmed)throw Object.assign(Error('例图已生成，但配置保存尚未确认，请再次保存配置；图片无需重新生成。'),{saveUnconfirmed:true});
-            throw Error('例图已生成，但配置保存失败，请再次保存配置：'+error.message);
+            if(error?.saveUnconfirmed){job.configUnconfirmed=true;throw Object.assign(Error('例图已关联，但配置保存尚未确认；请重试保存配置，无需重新生成。'),{saveUnconfirmed:true});}
+            throw Error('例图已关联，但配置保存失败；请重试保存配置，无需重新生成。');
         }
     };
     const recover=async job=>{
@@ -76,16 +79,36 @@ export function createProfilePreviews({profiles,library,prompt=()=>SAMPLE_PROMPT
         job.promise=finish(job,recover(job).then(stored=>stored?persistPreview(job):undefined));
         return job.promise;
     };
+    const retryPersistence=job=>{
+        if(job.busy)return job.promise;
+        if(!job.pendingConfig||!linkedFor(job))return Promise.resolve();
+        job.busy=true;
+        job.promise=finish(job,persistPreview(job));
+        return job.promise;
+    };
     return {
-        state(profile){const job=jobs.get(profile.id);let fresh=false;try{fresh=profile.preview?.signature===sampleSignature(profile,library(),prompt());}catch{}
-            return {url:profile.preview?.url,busy:!!job?.busy,recoverable:!!(findImage&&job?.pendingImage&&targetFor(job)),status:job?.busy?job.status:job?.error?(job.saveUnconfirmed?'保存待确认':job.saveFailed?'例图未保存':'生成失败'):profile.preview?.url?(fresh?'':'待更新'):''};},
-        refresh(profile,{ifChanged=false,recoverOnly=false,scope}={}){
+        state(profile){
+            let job=jobs.get(profile.id);if(job?.pendingConfig&&linkedFor(job)!==profile)job=undefined;
+            let fresh=false;try{fresh=profile.preview?.signature===sampleSignature(profile,library(),prompt());}catch{}
+            let status=profile.preview?.url?(fresh?'':'待更新'):'';
+            if(job?.busy)status=job.status;
+            else if(job?.error){
+                if(job.pendingConfig)status=job.configUnconfirmed?'配置保存待确认':'配置保存失败';
+                else status=job.saveUnconfirmed?'保存待确认':job.saveFailed?'例图未保存':'生成失败';
+            }
+            return {url:profile.preview?.url,busy:!!job?.busy,recoverable:!!(findImage&&job?.pendingImage&&targetFor(job)),persistenceRetryable:!!job?.pendingConfig,status};
+        },
+        refresh(profile,{ifChanged=false,recoverOnly=false,persistOnly=false,scope}={}){
+            if(!profiles().includes(profile))return Promise.resolve();
+            const previous=jobs.get(profile.id);
+            if(persistOnly)return previous?.pendingConfig?retryPersistence(previous):Promise.resolve();
             let signature,request;try{signature=sampleSignature(profile,library(),prompt());request=sampleRequest(profile,library(),prompt());}catch(error){onError(error);return Promise.resolve();}
-            const previous=jobs.get(profile.id);if(previous?.busy&&previous.signature===signature)return previous.promise;
+            if(previous?.busy&&previous.signature===signature)return previous.promise;
             if(recoverOnly)return previous?.pendingImage&&previous.signature===signature&&findImage?retryRecovery(previous):Promise.resolve();
+            if(ifChanged&&previous?.signature===signature&&previous.pendingConfig&&linkedFor(previous)===profile)return retryPersistence(previous);
             // Saving unchanged settings retries only the lookup, never generation/upload.
             if(ifChanged&&previous?.signature===signature&&previous.pendingImage&&findImage)return retryRecovery(previous);
-            if(ifChanged&&previous?.signature===signature&&(
+            if(ifChanged&&previous?.signature===signature&&!previous.pendingConfig&&(
                 previous.saveUnconfirmed&&!previous.saveFailed||previous.saveFailed&&!profile.preview?.url
             ))return Promise.resolve();
             if(ifChanged&&profile.preview?.url&&profile.preview.signature===signature){if(previous?.error){jobs.delete(profile.id);onChange();}return Promise.resolve();}
